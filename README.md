@@ -10,7 +10,7 @@ Laravel repo so Rust work can move freely without any risk to the live system.
 | [`belbur-rules`](crates/belbur-rules) | The billing and reading rules, shared by these tools and (as WebAssembly) the agent's phone | Mirrors `ConsumptionCheck` and `BillingService::calculateForTariff()` (replaces nothing) |
 | [`load-test`](crates/load-test) | Many agents saving readings while payments arrive, before go-live (throwaway copies only) | Adds a tool (replaces nothing) |
 | [`collection-priority`](crates/collection-priority) | Who to call first among customers due for disconnection, with the reasons | Adds an ordering (replaces nothing) |
-| [`meter-patterns`](crates/meter-patterns) | Swapped digits, sustained drops and steady climbs in meters' billing histories | Adds to the data health page (replaces nothing) |
+| [`meter-patterns`](crates/meter-patterns) | Swapped digits, drops (a meter's own, or against its zone), steady climbs and guessed readings in meters' billing histories, most water first | Adds to the data health page (replaces nothing) |
 | [`bill-checker`](crates/bill-checker) | Works every bill out again from readings and tariffs and lists any that differ | Checks `BillingService::calculateForTariff()` (replaces nothing) |
 
 ## How this repo and the app fit together
