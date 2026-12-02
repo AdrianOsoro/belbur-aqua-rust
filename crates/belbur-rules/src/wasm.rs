@@ -53,6 +53,25 @@ pub unsafe extern "C" fn check_reading(ptr: *const u8, len: usize) -> u64 {
     respond(answer)
 }
 
+/// A proposed tariff tried on past bills: `simulate::Request` → `simulate::Outcome`, or `{"error"}`.
+///
+/// # Safety
+/// `ptr` must point at `len` bytes written into a buffer from `alloc(len)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simulate_tariff(ptr: *const u8, len: usize) -> u64 {
+    // SAFETY: the caller wrote `len` bytes at `ptr`.
+    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let answer = match serde_json::from_slice::<crate::simulate::Request>(input) {
+        Ok(request) => match crate::simulate::simulate(&request) {
+            Ok(outcome) => serde_json::to_vec(&outcome),
+            Err(crate::simulate::Invalid(message)) => serde_json::to_vec(&serde_json::json!({ "error": message })),
+        },
+        Err(e) => serde_json::to_vec(&serde_json::json!({ "error": format!("bad request: {e}") })),
+    }
+    .expect("an outcome always serialises");
+    respond(answer)
+}
+
 fn respond(bytes: Vec<u8>) -> u64 {
     let mut bytes = bytes.into_boxed_slice();
     let (ptr, len) = (bytes.as_mut_ptr(), bytes.len());
