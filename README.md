@@ -6,6 +6,7 @@ Laravel repo so Rust work can move freely without any risk to the live system.
 | Crate | What it does | Replaces |
 |---|---|---|
 | [`statement-reader`](crates/statement-reader) | Reads M-Pesa portal and KCB statements (CSV) into payment rows | `App\Mpesa\StatementReader` |
+| [`bill-checker`](crates/bill-checker) | Works every bill out again from readings and tariffs and lists any that differ | Checks `BillingService::calculateForTariff()` (replaces nothing) |
 
 ## How this repo and the app fit together
 
