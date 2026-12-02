@@ -1,7 +1,7 @@
 # Working on belbur-aqua-rust
 
 Rust tools for the Laravel app **belbur-aqua** (water billing, Kenya). The app adopts each tool's pinned release,
-**off by default**, and always works without it. Read belbur-aqua's `AGENTS.md` too: the app-side rules live there.
+**off by default**, and always works without it. Read belbur-aqua's `CONTRIBUTING.md` too: the app-side rules live there.
 
 ## Ground rules
 - **Never push to `main`, never merge your own PR.** Branch from `origin/main`, one tool or change per PR.
