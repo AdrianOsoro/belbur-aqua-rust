@@ -1,2 +1,4 @@
 # Statement fixtures keep their exact bytes (CRLF, BOM): the reader is tested on them.
 crates/*/tests/fixtures/** -text
+# The PHP answer corpus is gzipped JSON: keep its bytes exact.
+*.gz binary
