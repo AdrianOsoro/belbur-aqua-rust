@@ -3,16 +3,6 @@
 A Rust port of `App\Mpesa\StatementReader`. It reads an M-Pesa portal export or a KCB bank statement (CSV)
 into the payments the statement shows. It reads only: the PHP app still decides what gets recorded.
 
-It's an experiment in bringing Rust into the app at its safest point. The PHP reader stays the reference,
-and the Rust one only takes over after it has agreed with PHP on real statements.
-
-## Build and test
-
-```bash
-cargo test
-cargo build --release      # → target/release/statement-reader
-```
-
 ## Use
 
 ```bash
@@ -25,28 +15,31 @@ statement-reader --max-rows 10000 --timezone Africa/Nairobi statement.csv
 | 2 | `{"error": "…"}` | A problem with the upload, worded for the person (PHP raises a `ValidationException`) |
 | 1 | (message on stderr) | A server problem, such as bad arguments |
 
-## Switching it on in the app
+For example, to list the receipts it would pick up:
 
-`MPESA_STATEMENT_READER` in `.env` (see `config/mpesa.php`):
+```bash
+statement-reader --max-rows 10000 --timezone Africa/Nairobi statement.csv \
+  | jq -r '.rows[] | "\(.receipt)  \(.amount)  \(.account)"'
+```
 
-- `php` is the default: Rust is not used.
-- `compare` runs both readers on every upload and uses PHP's answer. It logs `Statement readers agree.`
-  (with both timings) or `Statement readers disagree.` (with the row numbers and fields that differ, never
-  the values). If the binary is missing or crashes, the upload carries on with PHP alone.
-- `rust` uses only the Rust reader.
+## In the app
 
-`MPESA_STATEMENT_READER_BINARY` overrides where the binary is looked for. By default that is
-`target/release/statement-reader` in this directory.
+The app runs this binary through `App\Mpesa\RustStatementReader`. `MPESA_STATEMENT_READER` chooses the mode:
 
-The suggested path is to run `compare` in production for a few billing cycles, then switch to `rust` once
-the log shows no disagreements.
+- `php` is the default: this binary isn't used.
+- `compare` runs both readers and uses PHP's answer, logging agreement or the rows and fields that differ.
+- `rust` uses only this binary.
 
-## Keeping the two in step
+Installing a release on the server is covered in belbur-aqua's `DEPLOYMENT.md`.
+
+## Keeping it in step with PHP
 
 - Every rule in `src/lib.rs` carries the same comment as the matching line in `StatementReader.php`.
-- `tests/Unit/StatementReaderParityTest.php` reads every file in `tests/Fixtures/mpesa-statements/` with
-  both readers and fails on any difference. When a real statement surprises either reader, add an
-  anonymised copy there. The test skips when the binary isn't built; CI builds it first.
+- `tests/php_parity.rs` reads every file in `tests/fixtures/` and compares the result with PHP's answer in
+  `<name>.expected.json`, key order included. Those files come from the Laravel repo's
+  `tools/statement-reader/export-expected.php`.
+- The Laravel repo's `StatementReaderParityTest` also runs both readers side by side whenever the binary is
+  installed.
 
 ## Known gaps
 
