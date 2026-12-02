@@ -16,6 +16,15 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test (including the PHP parity fixtures)
         run: cargo test --locked
+      # The releases are static musl binaries: build them here too, so a crate that cannot be built that way
+      # (OpenSSL, for one) fails before it is merged, not when it is tagged.
+      - name: Build the release binaries (static, musl)
+        # ring (rustls's cryptography) has C in it; clang can build it for musl, gcc cannot without musl-tools.
+        env:
+          CC_x86_64_unknown_linux_musl: clang
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl --workspace --bins
       # belbur-rules also ships to phones as WebAssembly: lint it for that target, build it, and run the
       # built module through the loader the reading screen uses.
       - name: Build and test the rules as WebAssembly

@@ -41,6 +41,9 @@ jobs:
       # musl: one static binary that runs on the Ubuntu server whatever its C library version.
       - name: Build a static x86_64 Linux binary
         if: steps.tag.outputs.crate != 'belbur-rules'
+        # ring (rustls's cryptography, for load-test) has C in it; clang can build it for musl.
+        env:
+          CC_x86_64_unknown_linux_musl: clang
         run: |
           rustup target add x86_64-unknown-linux-musl
           cargo build --release --locked -p "${{ steps.tag.outputs.crate }}" --target x86_64-unknown-linux-musl
