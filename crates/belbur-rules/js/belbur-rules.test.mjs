@@ -32,3 +32,14 @@ test('gives its memory back: thousands of calls do not grow it', () => {
 function wasmMemory() {
     return rules._memoryPages?.() ?? 0;
 }
+
+test('tries a proposed tariff on past bills', () => {
+    const outcome = rules.simulateTariff({
+        bills: [{ period: '2026-09-01', previous: '0', current: '10', months: 1, charged: '1050.00' }, { period: '2026-10-01', previous: '10', current: '30', months: 1, charged: '3050.00' }],
+        brackets: [{ min: '0', max: '13.9999', rate: '100.00' }, { min: '14', max: null, rate: '175.00' }],
+        standing_fee: '50.00',
+    });
+    assert.equal(outcome.difference, '500.00');
+    assert.deepEqual([outcome.more, outcome.less, outcome.same], [1, 0, 1]);
+    assert.match(rules.simulateTariff({ bills: [], brackets: [{ min: '0', max: null, rate: 'x' }], standing_fee: '0' }).error, /rate "x"/);
+});
