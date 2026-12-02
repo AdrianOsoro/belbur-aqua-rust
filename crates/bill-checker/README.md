@@ -1,0 +1,66 @@
+# bill-checker
+
+Works every Belbur Aqua bill out again from its readings and its tariff, independently of the PHP app, and lists
+any bill whose stored charges differ from what the billing rules give. It reads only and can't change a bill.
+
+The app's data health checks test that the books are *consistent* (nothing over-allocated, every reading
+billed). This checks that each *charge* is right.
+
+## Use
+
+On the server (or anywhere with a copy of the export):
+
+```bash
+php artisan billing:export-for-check 2026-11 --output=bills-2026-11.json   # one billing month
+php artisan billing:export-for-check --output=all-bills.json               # every bill
+
+bill-checker bills-2026-11.json          # a summary and one line per finding
+bill-checker --json bills-2026-11.json   # the same as JSON
+php artisan billing:export-for-check 2026-11 | bill-checker -    # or straight from the export
+```
+
+| Exit | Meaning |
+|---|---|
+| 0 | Every bill matches the rules |
+| 1 | Findings, listed |
+| 2 | The export couldn't be read or checked (wrong format, a missing tariff) |
+
+The export contains bill numbers, readings, charges and tariffs only: no customer names, phone numbers or
+payments.
+
+## What it checks
+
+For each bill, against the bill's own tariff (as a correction recalculates it):
+
+| Check | Rule |
+|---|---|
+| `consumption` | current reading − previous reading |
+| `rate_per_m3` | the band for the use per month. For a bill covering more than one month, that's the average **truncated** to 4 decimals: 27.9999 m³ over two months is 13.9999 a month. |
+| `consumption_charge` | all the water used × the rate, to the cent, **halves rounded up** (2100.045 → 2100.05) |
+| `standing_fee` | the tariff's standing fee × months covered |
+| `total_charges` | consumption charge + standing fee |
+| `current_below_previous`, `no_bracket` | bills the app would have refused to make |
+
+Separately, it checks the bill is on the tariff in force for the connection's category in that month:
+
+| Check | Meaning |
+|---|---|
+| `tariff` | another tariff was in force. It uses the connection's category *now*, so a connection moved to another category since being billed shows up here: worth a look, but not necessarily wrong. |
+| `no_tariff_in_force` | no tariff covers that month and category |
+
+Not checked (yet): `months_covered` itself (it depends on the connection's disconnection history), due dates,
+and payments.
+
+## How it's kept honest
+
+- **Exact arithmetic.** Amounts are whole numbers of ten-thousandths (readings) and cents (money) in `i128`,
+  with no floats, so the results are bcmath's to the last digit.
+- **`tests/fixtures/app-bills.json`** holds bills made by the real PHP billing code, written by
+  `tests/Feature/BillCheckExportTest.php` in belbur-aqua with `BILL_CHECK_FIXTURE_OUT` set. It covers both bands,
+  a two-month bill and a half-cent charge. That Laravel test also runs this binary (with
+  `BILL_CHECKER_BINARY` set) and requires it to agree with every bill and catch one changed by a cent.
+- **`tests/properties.rs`** checks each rule on 5,000 random bills, and that a one-cent error in any charge is
+  caught.
+
+When `BillingService::calculateForTariff()` changes, change `calculate()` in `src/lib.rs` to match, add a bill
+to the Laravel test's scenario if the change needs one, and regenerate the fixture.
