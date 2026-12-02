@@ -1,0 +1,55 @@
+{
+    "columns": {
+        "time": "Transaction Date",
+        "details": "Transaction Details",
+        "withdrawn": "Money Out",
+        "amount": "Money In"
+    },
+    "rows": [
+        {
+            "row": 4,
+            "receipt": "UHKQB38YON",
+            "paid_at": "2026-11-05T10:00:00+03:00",
+            "amount": "1200.00",
+            "account": null,
+            "payer": "MPS 2547****111 UHKQB38YON FAMILY 8104670",
+            "raw": {
+                "Transaction Date": "05/11/2026 10:00:00",
+                "Value Date": "05/11/2026",
+                "Transaction Details": "MPS 2547****111 UHKQB38YON FAMILY 8104670",
+                "Bank Reference": "FT001",
+                "Money Out": "",
+                "Money In": "1200.00",
+                "Ledger Balance": "1200.00"
+            }
+        },
+        {
+            "row": 5,
+            "receipt": "UGC11BX7C2",
+            "paid_at": "2026-11-06T10:00:00+03:00",
+            "amount": "800.00",
+            "account": "CUS-0042",
+            "payer": "MPS 2547****678 UGC11BX7C2 JANE WANJIKU Acc. CUS-0042",
+            "raw": {
+                "Transaction Date": "06/11/2026 10:00:00",
+                "Value Date": "06/11/2026",
+                "Transaction Details": "MPS 2547****678 UGC11BX7C2 JANE WANJIKU Acc. CUS-0042",
+                "Bank Reference": "FT002",
+                "Money Out": "",
+                "Money In": "800.00",
+                "Ledger Balance": "2000.00"
+            }
+        }
+    ],
+    "skipped": {
+        "not money received": 2,
+        "no valid receipt number": 1
+    },
+    "reversals": [
+        {
+            "row": 7,
+            "receipt": "UGC11BX7C2",
+            "amount": "800.00"
+        }
+    ]
+}

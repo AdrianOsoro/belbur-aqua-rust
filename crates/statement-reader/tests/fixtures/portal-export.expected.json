@@ -1,0 +1,112 @@
+{
+    "columns": {
+        "receipt": "Receipt No.",
+        "time": "Completion Time",
+        "details": "Details",
+        "status": "Transaction Status",
+        "amount": "Paid In",
+        "withdrawn": "Withdrawn",
+        "payer": "Other Party Info",
+        "linked": "Linked Transaction ID",
+        "account": "A/C No."
+    },
+    "rows": [
+        {
+            "row": 6,
+            "receipt": "QK00000001",
+            "paid_at": "2026-11-01T08:15:00+03:00",
+            "amount": "600.00",
+            "account": "cus 0001",
+            "payer": "2547****678 - ALICE W",
+            "raw": {
+                "Receipt No.": "QK00000001",
+                "Completion Time": "01-11-2026 08:15:00",
+                "Initiation Time": "01-11-2026 08:15:00",
+                "Details": "Pay Bill Online",
+                "Transaction Status": "Completed",
+                "Paid In": "600.00",
+                "Withdrawn": "",
+                "Balance": "600.00",
+                "Balance Confirmed": "true",
+                "Reason Type": "Pay Bill Online",
+                "Other Party Info": "2547****678 - ALICE W",
+                "Linked Transaction ID": "",
+                "A/C No.": "cus 0001"
+            }
+        },
+        {
+            "row": 7,
+            "receipt": "QK00000002",
+            "paid_at": "2026-11-02T09:00:00+03:00",
+            "amount": "1000.00",
+            "account": "CON-CUS-0002",
+            "payer": "2547****111 - BOB K",
+            "raw": {
+                "Receipt No.": "QK00000002",
+                "Completion Time": "02-11-2026 09:00:00",
+                "Initiation Time": "02-11-2026 09:00:00",
+                "Details": "Pay Bill Online",
+                "Transaction Status": "Completed",
+                "Paid In": "1,000.00",
+                "Withdrawn": "",
+                "Balance": "1600.00",
+                "Balance Confirmed": "true",
+                "Reason Type": "Pay Bill Online",
+                "Other Party Info": "2547****111 - BOB K",
+                "Linked Transaction ID": "",
+                "A/C No.": "CON-CUS-0002"
+            }
+        },
+        {
+            "row": 8,
+            "receipt": "QK00000003",
+            "paid_at": "2026-11-03T10:00:00+03:00",
+            "amount": "250.00",
+            "account": "9999",
+            "payer": "2547****222 - UNKNOWN",
+            "raw": {
+                "Receipt No.": "QK00000003",
+                "Completion Time": "03-11-2026 10:00:00",
+                "Initiation Time": "03-11-2026 10:00:00",
+                "Details": "Pay Bill Online",
+                "Transaction Status": "Completed",
+                "Paid In": "250.00",
+                "Withdrawn": "",
+                "Balance": "1850.00",
+                "Balance Confirmed": "true",
+                "Reason Type": "Pay Bill Online",
+                "Other Party Info": "2547****222 - UNKNOWN",
+                "Linked Transaction ID": "",
+                "A/C No.": "9999"
+            }
+        },
+        {
+            "row": 11,
+            "receipt": "QK00000009",
+            "paid_at": "2026-11-06T13:00:00+03:00",
+            "amount": "100.00",
+            "account": "CUS-0002",
+            "payer": "2547****111 - BOB K",
+            "raw": {
+                "Receipt No.": "QK00000009",
+                "Completion Time": "06-11-2026 13:00:00",
+                "Initiation Time": "06-11-2026 13:00:00",
+                "Details": "Pay Bill Online",
+                "Transaction Status": "Completed",
+                "Paid In": "100.00",
+                "Withdrawn": "",
+                "Balance": "1920.00",
+                "Balance Confirmed": "true",
+                "Reason Type": "Pay Bill Online",
+                "Other Party Info": "2547****111 - BOB K",
+                "Linked Transaction ID": "",
+                "A/C No.": "CUS-0002"
+            }
+        }
+    ],
+    "skipped": {
+        "not money received": 1,
+        "not completed": 1
+    },
+    "reversals": []
+}

@@ -1,0 +1,49 @@
+{
+    "columns": {
+        "receipt": "Receipt No.",
+        "time": "Completion Time",
+        "details": "Details",
+        "status": "Transaction Status",
+        "amount": "Paid In",
+        "withdrawn": "Withdrawn",
+        "payer": "Other Party Info",
+        "account": "A/C No.",
+        "linked": "Linked Transaction ID"
+    },
+    "rows": [
+        {
+            "row": 2,
+            "receipt": "QK00000007",
+            "paid_at": "2026-11-19T10:00:00+03:00",
+            "amount": "700.00",
+            "account": "CUS-0001",
+            "payer": "2547****678 - ALICE W",
+            "raw": {
+                "Receipt No.": "QK00000007",
+                "Completion Time": "19-11-2026 10:00:00",
+                "Details": "Pay Bill Online",
+                "Transaction Status": "Completed",
+                "Paid In": "700.00",
+                "Withdrawn": "",
+                "Other Party Info": "2547****678 - ALICE W",
+                "A/C No.": "CUS-0001",
+                "Linked Transaction ID": ""
+            }
+        }
+    ],
+    "skipped": {
+        "not money received": 2
+    },
+    "reversals": [
+        {
+            "row": 3,
+            "receipt": "QK00000007",
+            "amount": "700.00"
+        },
+        {
+            "row": 4,
+            "receipt": "QK00000011",
+            "amount": "300.00"
+        }
+    ]
+}

@@ -1,0 +1,42 @@
+{
+    "columns": {
+        "receipt": "Receipt",
+        "time": "Date",
+        "amount": "Amount",
+        "payer": "Name"
+    },
+    "rows": [
+        {
+            "row": 2,
+            "receipt": "QK00000001",
+            "paid_at": "2026-11-01T00:00:00+03:00",
+            "amount": "50.00",
+            "account": null,
+            "payer": "FIRST",
+            "raw": {
+                "Receipt": "QK00000001",
+                "Date": "2026-11-01",
+                "Amount": "50",
+                "Name": "SECOND",
+                "": "extra",
+                "column 7": "and more"
+            }
+        },
+        {
+            "row": 3,
+            "receipt": "QK00000002",
+            "paid_at": "2026-11-01T08:00:00+03:00",
+            "amount": "60.00",
+            "account": null,
+            "payer": null,
+            "raw": {
+                "Receipt": "QK00000002",
+                "Date": "2026-11-01 08:00",
+                "Amount": "Sh 60",
+                "Name": "PAYER TWO"
+            }
+        }
+    ],
+    "skipped": {},
+    "reversals": []
+}

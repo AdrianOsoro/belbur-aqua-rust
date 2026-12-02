@@ -1,0 +1,60 @@
+{
+    "columns": {
+        "receipt": "Receipt No.",
+        "time": "Completion Time",
+        "amount": "Paid In",
+        "account": "A/C No.",
+        "details": "Details"
+    },
+    "rows": [
+        {
+            "row": 3,
+            "receipt": "QK00000002",
+            "paid_at": "2026-11-01T08:15:00+03:00",
+            "amount": "1200.00",
+            "account": "CUS-0002",
+            "payer": "two\r\nlines",
+            "raw": {
+                "Receipt No.": "QK00000002",
+                "Completion Time": "01-11-2026 08:15:00",
+                "Paid In": "1200",
+                "A/C No.": "CUS-0002",
+                "Details": "two\r\nlines"
+            }
+        },
+        {
+            "row": 5,
+            "receipt": "QK00000003",
+            "paid_at": "2026-11-01T08:15:00+03:00",
+            "amount": "300.00",
+            "account": "CUS-0003",
+            "payer": "Paid Acc No: CUS-0003",
+            "raw": {
+                "Receipt No.": "QK00000003",
+                "Completion Time": "2026-11-01T08:15:00",
+                "Paid In": "300",
+                "A/C No.": "",
+                "Details": "Paid Acc No: CUS-0003"
+            }
+        },
+        {
+            "row": 6,
+            "receipt": "QK00000004",
+            "paid_at": "2026-11-05T08:05:00+03:00",
+            "amount": "400.00",
+            "account": null,
+            "payer": null,
+            "raw": {
+                "Receipt No.": "QK00000004",
+                "Completion Time": "05 Nov 2026 08:05",
+                "Paid In": "400",
+                "A/C No.": "",
+                "Details": ""
+            }
+        }
+    ],
+    "skipped": {
+        "not money received": 1
+    },
+    "reversals": []
+}

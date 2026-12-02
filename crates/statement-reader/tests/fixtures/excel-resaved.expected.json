@@ -1,0 +1,74 @@
+{
+    "columns": {
+        "receipt": "Receipt No.",
+        "time": "Completion Time",
+        "details": "Details",
+        "status": "Transaction Status",
+        "amount": "Paid In",
+        "withdrawn": "Withdrawn",
+        "payer": "Other Party Info",
+        "account": "A/C No."
+    },
+    "rows": [
+        {
+            "row": 2,
+            "receipt": "QK00000001",
+            "paid_at": "2026-11-05T08:05:00+03:00",
+            "amount": "1000.00",
+            "account": "CUS-0001",
+            "payer": "2547****678 - ALICE W",
+            "raw": {
+                "Receipt No.": "QK00000001",
+                "Completion Time": "5/11/2026 8:05",
+                "Details": "Pay Bill Online",
+                "Transaction Status": "Completed",
+                "Paid In": "Ksh. 1,000",
+                "Withdrawn": "",
+                "Other Party Info": "2547****678 - ALICE W",
+                "A/C No.": "CUS-0001"
+            }
+        },
+        {
+            "row": 3,
+            "receipt": "QK00000002",
+            "paid_at": "2026-11-13T08:05:00+03:00",
+            "amount": "500.00",
+            "account": "CUS-0002",
+            "payer": "2547****678 - BOB K",
+            "raw": {
+                "Receipt No.": "QK00000002",
+                "Completion Time": "13/11/2026 8:05:00",
+                "Details": "Pay Bill Online",
+                "Transaction Status": "Completed",
+                "Paid In": "KES. 500",
+                "Withdrawn": "",
+                "Other Party Info": "2547****678 - BOB K",
+                "A/C No.": "CUS-0002"
+            }
+        },
+        {
+            "row": 6,
+            "receipt": "QK00000005",
+            "paid_at": "2026-11-05T08:05:00+03:00",
+            "amount": "75.50",
+            "account": "CUS-0005",
+            "payer": "2547****678 - EVE",
+            "raw": {
+                "Receipt No.": "qk 0000 0005",
+                "Completion Time": "20261105080500",
+                "Details": "Pay Bill Online",
+                "Transaction Status": "COMPLETED",
+                "Paid In": "75.5",
+                "Withdrawn": "",
+                "Other Party Info": "2547****678 - EVE",
+                "A/C No.": "CUS-0005"
+            }
+        }
+    ],
+    "skipped": {
+        "not money received": 1,
+        "no valid receipt number": 1,
+        "no readable date": 2
+    },
+    "reversals": []
+}

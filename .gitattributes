@@ -1,0 +1,2 @@
+# Statement fixtures keep their exact bytes (CRLF, BOM): the reader is tested on them.
+crates/*/tests/fixtures/** -text

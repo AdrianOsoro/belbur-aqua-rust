@@ -1,0 +1,46 @@
+# belbur-aqua-rust
+
+Rust components for [Belbur Aqua](https://github.com/AdrianOsoro/belbur-aqua). They're kept out of the
+Laravel repo so Rust work can move freely without any risk to the live system.
+
+| Crate | What it does | Replaces |
+|---|---|---|
+| [`statement-reader`](crates/statement-reader) | Reads M-Pesa portal and KCB statements (CSV) into payment rows | `App\Mpesa\StatementReader` |
+
+## How this repo and the app fit together
+
+1. **Work happens here.** Branch, experiment, open PRs. CI runs formatting, Clippy and the tests,
+   including each crate's PHP parity fixtures.
+2. **A tag publishes a release.** Bump the crate's `version` in its `Cargo.toml`, merge, then tag
+   `<crate>-v<version>`, for example:
+   ```bash
+   git tag statement-reader-v0.2.0 && git push origin statement-reader-v0.2.0
+   ```
+   The release workflow checks the tag matches `Cargo.toml`, tests the crate, then publishes a static x86_64
+   Linux binary (`<crate>-x86_64-linux`) and its `SHA256SUMS`.
+3. **The app adopts a release in its own PR.** It pins a version (`deploy/statement-reader.version` in
+   belbur-aqua), and every Rust component there is off unless switched on in `.env`, so PHP is always the
+   fallback.
+
+Nothing here is deployed until the Laravel repo pins it, and nothing there waits on this repo.
+
+## Keeping a port in step with the PHP original
+
+Each crate's `tests/fixtures/` holds input files with `<name>.expected.json`: what the PHP code answered for
+that file. The canonical fixtures live in the Laravel repo, and its export script writes both:
+
+```bash
+cd ../belbur-aqua
+php tools/statement-reader/export-expected.php ../belbur-aqua-rust/crates/statement-reader/tests/fixtures
+```
+
+Re-run it whenever a fixture is added or the PHP code changes, then commit the result here. If the Rust tests
+then fail, the port has fallen behind PHP.
+
+## Development
+
+```bash
+cargo test                       # everything
+cargo build --release -p statement-reader
+cargo fmt --all && cargo clippy --all-targets -- -D warnings
+```

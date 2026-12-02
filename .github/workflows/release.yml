@@ -1,0 +1,42 @@
+name: Release
+
+# Push a tag such as statement-reader-v0.1.0 to publish that crate's binary. The Laravel app pins the
+# version it uses (deploy/statement-reader.version there) and adopts a new one in its own pull request.
+on:
+  push:
+    tags: ['*-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Work out the crate and version from the tag
+        id: tag
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          crate="${tag%-v*}"
+          version="${tag##*-v}"
+          declared="$(cargo metadata --no-deps --format-version 1 | jq -r --arg c "$crate" '.packages[] | select(.name == $c) | .version')"
+          if [ "$declared" != "$version" ]; then
+            echo "Tag $tag does not match $crate's Cargo.toml version ($declared)." >&2
+            exit 1
+          fi
+          echo "crate=$crate" >> "$GITHUB_OUTPUT"
+      - name: Test
+        run: cargo test --locked -p "${{ steps.tag.outputs.crate }}"
+      # musl: one static binary that runs on the Ubuntu server whatever its C library version.
+      - name: Build a static x86_64 Linux binary
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked -p "${{ steps.tag.outputs.crate }}" --target x86_64-unknown-linux-musl
+          mkdir dist
+          cp "target/x86_64-unknown-linux-musl/release/${{ steps.tag.outputs.crate }}" "dist/${{ steps.tag.outputs.crate }}-x86_64-linux"
+          (cd dist && sha256sum * > SHA256SUMS)
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
