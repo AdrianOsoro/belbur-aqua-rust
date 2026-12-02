@@ -1,5 +1,7 @@
 # load-test
 
+Release 0.1.1 is the first that builds (0.1.0's release failed: it needed OpenSSL, which a static binary cannot link).
+
 Peak load for Belbur Aqua before go-live: many meter agents saving readings at once while M-Pesa payment
 notifications arrive, all competing for the same customers' locks. Built on [goose](https://book.goose.rs).
 
