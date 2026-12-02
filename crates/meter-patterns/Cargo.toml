@@ -1,9 +1,9 @@
 [package]
 name = "meter-patterns"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 publish.workspace = true
-description = "Finds what a single month's check cannot see in a meter's history: swapped digits, sustained drops, steady climbs."
+description = "Finds what a single month's check cannot see in a meter's history: swapped digits, drops (its own or against its zone), steady climbs, guessed readings."
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
