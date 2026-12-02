@@ -28,8 +28,19 @@ jobs:
           echo "crate=$crate" >> "$GITHUB_OUTPUT"
       - name: Test
         run: cargo test --locked -p "${{ steps.tag.outputs.crate }}"
+      # belbur-rules is a library for phones: its release is the .wasm and the loader, not a binary.
+      - name: Build the rules as WebAssembly
+        if: steps.tag.outputs.crate == 'belbur-rules'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --locked -p belbur-rules --target wasm32-unknown-unknown
+          mkdir dist
+          cp target/wasm32-unknown-unknown/release/belbur_rules.wasm crates/belbur-rules/js/belbur-rules.js dist/
+          node --test crates/belbur-rules/js/belbur-rules.test.mjs
+          (cd dist && sha256sum * > SHA256SUMS)
       # musl: one static binary that runs on the Ubuntu server whatever its C library version.
       - name: Build a static x86_64 Linux binary
+        if: steps.tag.outputs.crate != 'belbur-rules'
         run: |
           rustup target add x86_64-unknown-linux-musl
           cargo build --release --locked -p "${{ steps.tag.outputs.crate }}" --target x86_64-unknown-linux-musl

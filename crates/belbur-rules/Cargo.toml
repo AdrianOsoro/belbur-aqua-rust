@@ -1,0 +1,17 @@
+[package]
+name = "belbur-rules"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Belbur Aqua's billing and reading rules, one copy for the server-side tools and (as WebAssembly) the agent's phone."
+
+[lib]
+# rlib for the other crates; cdylib for the .wasm the reading screen loads.
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+flate2 = "1"
