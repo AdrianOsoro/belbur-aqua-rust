@@ -1,0 +1,13 @@
+[package]
+name = "customer-import-normalizer"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Validates and normalises customer import rows: a Rust port of App\\Imports\\Customers\\CustomerImportNormalizer."
+
+[dependencies]
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+flate2 = "1"
