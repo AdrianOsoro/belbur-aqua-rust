@@ -8,6 +8,7 @@ Laravel repo so Rust work can move freely without any risk to the live system.
 | [`statement-reader`](crates/statement-reader) | Reads M-Pesa portal and KCB statements (CSV) into payment rows | `App\Mpesa\StatementReader` |
 | [`customer-import-normalizer`](crates/customer-import-normalizer) | Checks and cleans customer import rows | `App\Imports\Customers\CustomerImportNormalizer` |
 | [`belbur-rules`](crates/belbur-rules) | The billing and reading rules, shared by these tools and (as WebAssembly) the agent's phone | Mirrors `ConsumptionCheck` and `BillingService::calculateForTariff()` (replaces nothing) |
+| [`load-test`](crates/load-test) | Many agents saving readings while payments arrive, before go-live (throwaway copies only) | Adds a tool (replaces nothing) |
 | [`bill-checker`](crates/bill-checker) | Works every bill out again from readings and tariffs and lists any that differ | Checks `BillingService::calculateForTariff()` (replaces nothing) |
 
 ## How this repo and the app fit together
