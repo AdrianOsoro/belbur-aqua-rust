@@ -48,8 +48,14 @@ Separately, it checks the bill is on the tariff in force for the connection's ca
 | `tariff` | another tariff was in force. It uses the connection's category *now*, so a connection moved to another category since being billed shows up here: worth a look, but not necessarily wrong. |
 | `no_tariff_in_force` | no tariff covers that month and category |
 
-Not checked (yet): `months_covered` itself (it depends on the connection's disconnection history), due dates,
-and payments.
+Since 0.2.0 (export format 2), also:
+
+| Check | Rule |
+|---|---|
+| `months_covered` | From the month after the connection's previous billing reading (or, for a first bill, its first billable month: the latest of the first meter's fitting, its starting reading's round and the connection's start) to the bill's month, leaving out months disconnected throughout; at least one (`BillingService::monthsCovered`) |
+| `due_date` | The tariff's due days after the bill was issued; a corrected bill may be due later, never sooner |
+
+Not checked: payments.
 
 ## How it's kept honest
 

@@ -20,9 +20,14 @@
 pub use belbur_rules::bill::{Charges, Refused, calculate};
 pub use belbur_rules::fixed;
 use fixed::{MONEY, READING};
+pub mod schedule;
+use schedule::ConnectionHistory;
 use serde::{Deserialize, Serialize};
 
-pub const FORMAT: u32 = 1;
+/// The newest export format read. Format 1 has the charges only; format 2 adds what months covered and due
+/// dates are checked from (each bill's issue day, due date, revised flag and previous billing month, and each
+/// connection's history).
+pub const FORMAT: u32 = 2;
 
 #[derive(Debug, Deserialize)]
 pub struct Export {
@@ -31,6 +36,12 @@ pub struct Export {
     pub period: Option<String>,
     pub tariffs: Vec<Tariff>,
     pub bills: Vec<Bill>,
+    /// Format 2: the day of the month the reading round moves on (config billing.reading_cutoff_day).
+    #[serde(default)]
+    pub reading_cutoff_day: Option<u32>,
+    /// Format 2: the bills' connections.
+    #[serde(default)]
+    pub connections: Vec<ConnectionHistory>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,6 +51,8 @@ pub struct Tariff {
     pub effective_from: String,
     pub effective_to: Option<String>,
     pub standing_fee: String,
+    #[serde(default)]
+    pub due_days: Option<u32>,
     pub brackets: Vec<Bracket>,
 }
 
@@ -65,6 +78,20 @@ pub struct Bill {
     pub standing_fee: String,
     pub total_charges: String,
     pub months_covered: u32,
+    /// Format 2 from here on.
+    #[serde(default)]
+    pub connection_id: Option<u64>,
+    /// The business day the bill was made.
+    #[serde(default)]
+    pub issued_on: Option<String>,
+    #[serde(default)]
+    pub due_date: Option<String>,
+    /// A correction rewrote it (it may then be due later than first set).
+    #[serde(default)]
+    pub revised: bool,
+    /// The connection's latest billing reading month before this bill's, null for its first bill.
+    #[serde(default)]
+    pub previous_billing_period: Option<String>,
 }
 
 /// One thing wrong with one bill. `expected` is what the rules give, `actual` what the bill holds.
@@ -98,18 +125,24 @@ struct ParsedTariff<'a> {
 }
 
 pub fn check(export: &Export) -> Result<Report, Invalid> {
-    if export.format != FORMAT {
-        return Err(Invalid(format!("this checker reads export format {FORMAT}, not {}", export.format)));
+    if !(1..=FORMAT).contains(&export.format) {
+        return Err(Invalid(format!(
+            "this checker reads export formats 1 to {FORMAT}, not {}",
+            export.format
+        )));
     }
     let tariffs = export.tariffs.iter().map(parse_tariff).collect::<Result<Vec<_>, _>>()?;
     let mut findings = Vec::new();
     for bill in &export.bills {
         findings.extend(check_bill(bill, &tariffs)?);
+        if export.format >= 2 {
+            findings.extend(check_schedule(export, bill, &tariffs)?);
+        }
     }
     let mut with_findings: Vec<u64> = findings.iter().map(|f| f.bill_id).collect();
     with_findings.dedup();
     Ok(Report {
-        format: FORMAT,
+        format: export.format,
         period: export.period.clone(),
         bills_checked: export.bills.len(),
         bills_with_findings: with_findings.len(),
@@ -207,6 +240,57 @@ fn check_bill(bill: &Bill, tariffs: &[ParsedTariff]) -> Result<Vec<Finding>, Inv
                     findings.push(finding(check, Some(fixed::format(want, scale)), Some(fixed::format(have, scale))));
                 }
             }
+        }
+    }
+    Ok(findings)
+}
+
+/// Format 2's checks: the months the bill covers and its due date.
+fn check_schedule(export: &Export, bill: &Bill, tariffs: &[ParsedTariff]) -> Result<Vec<Finding>, Invalid> {
+    let finding = |check: &'static str, expected: String, actual: String| Finding {
+        bill_id: bill.id,
+        bill_number: bill.bill_number.clone(),
+        check,
+        expected: Some(expected),
+        actual: Some(actual),
+    };
+    let invalid = |what: &str| Invalid(format!("bill {}: {what}", bill.bill_number));
+    let mut findings = Vec::new();
+
+    let connection_id = bill.connection_id.ok_or_else(|| invalid("no connection_id in a format 2 export"))?;
+    let connection = export
+        .connections
+        .iter()
+        .find(|c| c.id == connection_id)
+        .ok_or_else(|| invalid("its connection is not in the export"))?;
+    let period = schedule::month_of(&bill.billing_period).ok_or_else(|| invalid("billing_period is not a date"))?;
+    let previous = match &bill.previous_billing_period {
+        Some(month) => Some(schedule::month_of(month).ok_or_else(|| invalid("previous_billing_period is not a date"))?),
+        None => None,
+    };
+    let expected = schedule::months_covered(period, previous, connection, export.reading_cutoff_day.unwrap_or(25));
+    if expected != bill.months_covered.max(1) {
+        findings.push(finding("months_covered", expected.to_string(), bill.months_covered.to_string()));
+    }
+
+    let due_days = tariffs
+        .iter()
+        .find(|t| t.source.id == bill.tariff_schedule_id)
+        .and_then(|t| t.source.due_days);
+    if let (Some(issued), Some(due), Some(days)) = (&bill.issued_on, &bill.due_date, due_days) {
+        let earliest = schedule::add_days(issued, days).ok_or_else(|| invalid("issued_on is not a date"))?;
+        // Due the tariff's days after it was made; a correction may only move it later.
+        let wrong = if bill.revised {
+            due.as_str() < earliest.as_str()
+        } else {
+            due != &earliest
+        };
+        if wrong {
+            findings.push(finding(
+                "due_date",
+                if bill.revised { format!("{earliest} or later") } else { earliest },
+                due.clone(),
+            ));
         }
     }
     Ok(findings)

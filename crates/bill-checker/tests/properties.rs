@@ -93,7 +93,7 @@ fn export_of(
     months: u32,
 ) -> Export {
     Export {
-        format: bill_checker::FORMAT,
+        format: 1, // the charges only: months and due dates have their own tests
         period: Some("2026-11".into()),
         tariffs: vec![Tariff {
             id: 1,
@@ -101,6 +101,7 @@ fn export_of(
             effective_from: "2026-01-01".into(),
             effective_to: None,
             standing_fee: fixed::format(fee, MONEY),
+            due_days: None,
             brackets: bands
                 .iter()
                 .map(|(min, max, rate)| Bracket {
@@ -124,6 +125,13 @@ fn export_of(
             standing_fee: fixed::format(stored[2], MONEY),
             total_charges: fixed::format(stored[3], MONEY),
             months_covered: months,
+            connection_id: None,
+            issued_on: None,
+            due_date: None,
+            revised: false,
+            previous_billing_period: None,
         }],
+        reading_cutoff_day: None,
+        connections: vec![],
     }
 }
