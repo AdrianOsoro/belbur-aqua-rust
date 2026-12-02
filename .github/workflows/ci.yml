@@ -16,3 +16,11 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test (including the PHP parity fixtures)
         run: cargo test --locked
+      # belbur-rules also ships to phones as WebAssembly: lint it for that target, build it, and run the
+      # built module through the loader the reading screen uses.
+      - name: Build and test the rules as WebAssembly
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo clippy -p belbur-rules --target wasm32-unknown-unknown --locked -- -D warnings
+          cargo build -p belbur-rules --release --target wasm32-unknown-unknown --locked
+          node --test crates/belbur-rules/js/belbur-rules.test.mjs
