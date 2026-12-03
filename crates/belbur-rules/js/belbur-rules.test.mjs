@@ -86,3 +86,19 @@ test('tries proposed levies on the water charge only', () => {
     });
     assert.equal(outcome.proposed, '1325.00');
 });
+
+test('quotes a bill line by line for the office calculator', () => {
+    const quote = rules.quoteBill({
+        band_mode: 'STEPPED', standing_fee: '200', early_discount_percent: '2',
+        brackets: [{ min: '0', max: '3.9999', rate: '95' }, { min: '4', max: null, rate: '125' }],
+        levies: [{ name: 'Sewerage levy', percent: '10' }],
+        water: '10',
+    });
+    // 4 × 95 + 6 × 125 = 1,130; levy 113.00; + 200 = 1,443.00; 2% of 1,130 = 22.60 off if paid in time.
+    assert.equal(quote.water_charge, '1130.00');
+    assert.equal(quote.water_bands.length, 2);
+    assert.equal(quote.levies[0].amount, '113.00');
+    assert.equal(quote.total, '1443.00');
+    assert.equal(quote.early_discount, '22.60');
+    assert.equal(rules.quoteBill({ standing_fee: '0', brackets: [{ min: '0', max: null, rate: '10' }] }).error, 'Type the water used, or the previous and current readings.');
+});
