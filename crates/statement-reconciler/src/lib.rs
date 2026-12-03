@@ -32,6 +32,8 @@ pub struct Payment {
 
 #[derive(Deserialize)]
 struct Receipt {
+    #[serde(skip)]
+    file: Option<usize>,
     receipt: String,
     amount: String,
     paid_at: String,
@@ -67,14 +69,14 @@ pub fn reconcile(bytes: &[u8], limit: usize, zone: Tz, ledger: Ledger) -> Result
     }
     let parsed = statement_reader::read(bytes, limit, zone).map_err(|e| e.0)?;
     let parsed: Parsed = serde_json::from_value(parsed).map_err(|_| "Unreadable statement-reader result.")?;
-    calculate(parsed, zone, ledger, &HashSet::new(), None)
+    calculate(parsed, zone, ledger, &mut IndexMap::new(), None)
 }
 
 fn calculate(
     parsed: Parsed,
     zone: Tz,
     ledger: Ledger,
-    conflicts: &HashSet<String>,
+    conflicts: &mut IndexMap<String, Vec<u64>>,
     period: Option<(String, String)>,
 ) -> Result<Value, String> {
     let reversed: HashSet<_> = parsed.reversals.into_iter().map(|row| row.receipt).collect();
@@ -89,15 +91,16 @@ fn calculate(
         let amount = cents(&row.amount)?;
         statement_total += amount;
         // A repeated receipt in one file sums; the last line supplies the display details, as in PHP.
-        let entry = received.entry(row.receipt).or_insert((0, 0));
+        let source = (row.file, row.row);
+        let entry = received.entry(row.receipt).or_insert((0, source));
         entry.0 += amount;
-        entry.1 = row.row;
+        entry.1 = source;
     }
     let (from, to) = match period {
         Some(p) => p,
         None => (dates.first().ok_or(EMPTY)?.to_string(), dates.last().ok_or(EMPTY)?.to_string()),
     };
-    let codes = received.keys().chain(&reversed).chain(conflicts).cloned().collect();
+    let codes = received.keys().chain(&reversed).chain(conflicts.keys()).cloned().collect();
     if ledger.from != from || ledger.to != to || ledger.codes != codes {
         return Err("The supplied ledger covers different days or receipt codes.".into());
     }
@@ -147,9 +150,12 @@ fn calculate(
     let mut amounts_differ = Vec::new();
     let mut reversed_but_recorded = Vec::new();
     for (code, (total, ids)) in &recorded {
+        if let Some(payments) = conflicts.get_mut(code) {
+            payments.clone_from(ids);
+        }
         if reversed.contains(code) {
             reversed_but_recorded.push(json!({"receipt":code,"recorded":money(*total),"payment_ids":ids}));
-        } else if conflicts.contains(code) {
+        } else if conflicts.contains_key(code) {
             continue;
         } else if let Some(&(amount, _)) = received.get(code) {
             if *total != amount {
@@ -162,7 +168,13 @@ fn calculate(
     let not_recorded: Vec<_> = received
         .iter()
         .filter(|(code, _)| !recorded.contains_key(*code) && !ledger.ignored.contains(*code) && !reversed.contains(*code))
-        .map(|(code, (amount, row))| json!({"receipt":code,"amount":money(*amount),"row":row}))
+        .map(|(code, (amount, (file, row)))| {
+            let mut item = json!({"receipt":code,"amount":money(*amount),"row":row});
+            if let Some(file) = file {
+                item["file"] = json!(file);
+            }
+            item
+        })
         .collect();
     Ok(
         json!({"from":from,"to":to,"statement_total":money(statement_total),"statement_count":received.len(),

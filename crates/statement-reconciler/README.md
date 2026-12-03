@@ -22,4 +22,8 @@ Use `--json --pair first.csv second.csv 10000 Africa/Nairobi ledger.json`. Ledge
 the union of those ranges. Identical shared credits count once. When credited amounts differ between
 files, that receipt has no amount in the received subtotal. Every reversal is listed for checking,
 including a reversal in a file without new credits. The total is gross before reversals. Each overlap
-or review item names the source file (1 or 2) and original CSV record number for each amount.
+and review item names the source file (1 or 2) and original CSV record number for each amount.
+Missing receipts also carry separate `file` and `row` fields. A receipt present in both files with
+an extra credit in either file is flagged for review. Equal amounts still count once and every source
+row is shown. Conflicting amounts list all matching live payment IDs, including an empty list when
+nothing is recorded. The CLI also accepts `--pair --json`.

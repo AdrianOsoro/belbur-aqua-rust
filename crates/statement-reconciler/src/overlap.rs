@@ -45,7 +45,7 @@ pub fn reconcile_pair(files: [&[u8]; 2], limit: usize, zone: Tz, ledger: Ledger)
     };
     let mut overlaps = Vec::new();
     let mut review = Vec::new();
-    let mut conflicts = HashSet::new();
+    let mut conflicts = IndexMap::new();
     for (code, group) in evidence {
         let both = group.credits.first().zip(group.credits.last()).is_some_and(|(a, b)| a.0 != b.0);
         let mut amounts = HashSet::new();
@@ -58,23 +58,29 @@ pub fn reconcile_pair(files: [&[u8]; 2], limit: usize, zone: Tz, ledger: Ledger)
             sources.push(json!({"file":file+1,"row":row.row,"kind":"reversal","amount":row.amount}));
         }
         let conflict = both && amounts.len() > 1;
-        if conflict || !group.reversals.is_empty() {
-            review.push(json!({"receipt":code,"different_amounts":conflict,"reversal":!group.reversals.is_empty(),"sources":sources}));
+        let repeated_in_file = both && group.credits.len() > 2;
+        if conflict || repeated_in_file || !group.reversals.is_empty() {
+            review.push(json!({"receipt":code,"different_amounts":conflict,"reversal":!group.reversals.is_empty(),"repeated_in_file":repeated_in_file,"sources":sources}));
         } else if both {
             overlaps.push(json!({"receipt":code,"sources":sources}));
         }
         if conflict {
-            conflicts.insert(code);
+            conflicts.insert(code, Vec::new());
         } else {
             let take = if both { 1 } else { group.credits.len() };
             for (file, mut row) in group.credits.into_iter().take(take) {
-                row.row = row.row * 2 + file;
+                row.file = Some(file + 1);
                 selected.rows.push(row);
             }
         }
         selected.reversals.extend(group.reversals.into_iter().map(|(_, r)| r));
     }
-    let mut report = calculate(selected, zone, ledger, &conflicts, Some((from, to)))?;
+    let mut report = calculate(selected, zone, ledger, &mut conflicts, Some((from, to)))?;
+    for item in &mut review {
+        if let Some(ids) = item["receipt"].as_str().and_then(|code| conflicts.get(code)) {
+            item["payment_ids"] = json!(ids);
+        }
+    }
     report["overlaps"] = json!(overlaps);
     report["review_receipts"] = json!(review);
     Ok(report)

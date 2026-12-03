@@ -5,19 +5,20 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: statement-reconciler [--json] [--pair] <statement.csv> [second.csv] <max-rows> <timezone> <ledger.json | ->";
 
 fn run() -> Result<bool, String> {
-    let mut args: Vec<_> = std::env::args().skip(1).collect();
-    let json = args.first().is_some_and(|arg| arg == "--json");
-    if json {
-        args.remove(0);
+    let mut args = std::env::args().skip(1).peekable();
+    let (mut json, mut pair) = (false, false);
+    while let Some(flag) = args.next_if(|arg| arg.starts_with("--")) {
+        match flag.as_str() {
+            "--json" if !json => json = true,
+            "--pair" if !pair => pair = true,
+            _ => return Err(format!("Unknown or repeated option: {flag}.")),
+        }
     }
-    let second = if args.first().is_some_and(|a| a == "--pair") && args.len() == 6 {
-        args.remove(0);
-        Some(args.remove(1))
-    } else {
-        None
-    };
-    let [path, limit, zone, ledger] = args.as_slice() else {
-        return Err("Expected statement and ledger arguments.".into());
+    let args: Vec<_> = args.collect();
+    let (path, second, limit, zone, ledger) = match (pair, args.as_slice()) {
+        (false, [path, limit, zone, ledger]) => (path, None, limit, zone, ledger),
+        (true, [path, other, limit, zone, ledger]) => (path, Some(other), limit, zone, ledger),
+        _ => return Err("Expected statement and ledger arguments.".into()),
     };
     let limit = limit.parse().map_err(|_| "Invalid row limit.")?;
     let zone = zone.parse().map_err(|_| "Invalid timezone.")?;
