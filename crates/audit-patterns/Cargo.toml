@@ -1,0 +1,10 @@
+[package]
+name = "audit-patterns"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Staff actions worth a look: unusual patterns in reading corrections, credits, write-offs, refunds and payment reversals, compared with colleagues, with the reasons and the money involved."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
