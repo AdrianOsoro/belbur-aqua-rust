@@ -1,0 +1,17 @@
+[package]
+name = "report-xlsx"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Lays a report out as an Excel workbook: KES amounts exact to the cent, real dates, a frozen header, SUM totals and an About sheet."
+
+[dependencies]
+# Pure Rust (zip and deflate included), so the static musl build needs nothing more.
+rust_xlsxwriter = "0.105.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+# The tests read the workbook back: calamine as a spreadsheet would, zip for the XML (formats, panes, widths).
+calamine = "0.39.0"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

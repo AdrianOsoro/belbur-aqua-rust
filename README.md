@@ -15,6 +15,7 @@ Laravel repo so Rust work can move freely without any risk to the live system.
 | [`ledger-seal`](crates/ledger-seal) | Tamper-evident money records: a nightly fingerprint chain of every bill, payment and adjustment, and the changes no one explained (the fingerprint is texted to staff) | Adds a data health check and a nightly text (replaces nothing) |
 | [`bill-checker`](crates/bill-checker) | Works every bill out again from readings and tariffs and lists any that differ | Checks `BillingService::calculateForTariff()` (replaces nothing) |
 | [`fuzzy-match`](crates/fuzzy-match) | Likely customers for M-Pesa payments nobody could match, and customer records that are probably one person, with the reasons. Compares names and phones (see its README) | Adds to the M-Pesa page and the data health page (replaces nothing) |
+| [`report-xlsx`](crates/report-xlsx) | Lays a report out as an Excel workbook: KES amounts exact to the cent, real dates, a frozen bold header, a filter, SUM totals and an *About this report* sheet | Adds *Download Excel* beside report CSVs (replaces nothing) |
 
 ## How this repo and the app fit together
 
