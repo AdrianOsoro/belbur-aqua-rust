@@ -6,7 +6,7 @@ server-side tool:
 | Module | Rule | PHP original |
 |---|---|---|
 | `consumption` | The high-use question ("far above this meter's usual use: check the dial"), and the phone's checks on a typed reading | `App\Services\ConsumptionCheck` |
-| `bill` | What a bill charges for two readings on a tariff | `BillingService::calculateForTariff()` |
+| `bill` | What a bill charges for two readings on a tariff: whole-band or *(0.4)* step-by-step bands (each band charges its own part, its charge rounded to the cent), and *(0.4)* a minimum charge a month added as its own line | `BillingService::calculateForTariff()` |
 | `swap` *(0.3)* | Two neighbouring digits swapped (1425 typed for 1245): the reading meant, when exactly one swap gives this meter's usual use. A suggestion on the phone (`check_reading`'s `likely_swap`) and meter-patterns' nightly `swapped_digits`: one copy for both | None: the server never suggests readings |
 | `fixed` | Exact decimals as whole units, with no floats | `App\Support\Decimal` (bcmath) |
 | `php` | The PHP number behaviours messages depend on: `(string) $float`, `round()`, `Decimal::format()` | PHP 8.4 |
@@ -44,6 +44,11 @@ A `belbur-rules-v<version>` tag publishes `belbur_rules.wasm`, `belbur-rules.js`
 pins the version it uses.
 
 ## Keeping it in step with PHP
+
+`tests/bill_parity.rs` checks `bill::calculate_tariff` against PHP's own bills
+(`tests/fixtures/bill-php-answers.jsonl.gz`, written by belbur-aqua's `tools/belbur-rules/export-bills.php`):
+over 7,000 bills, both band modes, with and without a minimum, every band edge a ten-thousandth either side,
+over 1 to 7 months. Re-run the export whenever `calculateForTariff` changes.
 
 `tests/php_parity.rs` checks `consumption::too_high` against PHP's own answers
 (`tests/fixtures/consumption-php-answers.jsonl.gz`, written by belbur-aqua's

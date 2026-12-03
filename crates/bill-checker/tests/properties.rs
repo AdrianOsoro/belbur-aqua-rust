@@ -1,5 +1,6 @@
 //! The billing rules, checked on thousands of random bills rather than a few chosen ones.
 
+use bill_checker::BandMode;
 use bill_checker::fixed::{self, MONEY, READING};
 use bill_checker::{Bill, Bracket, Export, Tariff, calculate, check};
 use proptest::prelude::*;
@@ -96,6 +97,8 @@ fn export_of(
         format: 1, // the charges only: months and due dates have their own tests
         period: Some("2026-11".into()),
         tariffs: vec![Tariff {
+            band_mode: BandMode::Whole,
+            minimum_charge: None,
             id: 1,
             category: "DOMESTIC".into(),
             effective_from: "2026-01-01".into(),
@@ -112,6 +115,8 @@ fn export_of(
                 .collect(),
         }],
         bills: vec![Bill {
+            minimum_top_up: None,
+            water_bands: None,
             id: 7,
             bill_number: "BILL-202611-7".into(),
             tariff_category: "DOMESTIC".into(),

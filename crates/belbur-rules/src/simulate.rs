@@ -1,6 +1,7 @@
 //! A proposed tariff tried on real bills: what each would have charged, against what it did charge. For the
 //! Tariffs page's "Try a change" (as WebAssembly in the browser), so the office sees a change's effect on the
-//! customers' actual use before making it. Uses [`crate::bill::calculate`], the rules every bill is made by.
+//! customers' actual use before making it. Uses [`crate::bill::calculate_tariff`], the rules every bill is made by,
+//! including a step-by-step band mode and a minimum charge (0.4).
 
 use crate::bill::{self, Refused};
 use crate::fixed::{self, MONEY, READING};
@@ -11,6 +12,12 @@ pub struct Request {
     pub bills: Vec<PastBill>,
     pub brackets: Vec<Band>,
     pub standing_fee: String,
+    /// How the proposed bands charge (0.4; absent: whole-band, as before).
+    #[serde(default)]
+    pub band_mode: bill::BandMode,
+    /// A proposed minimum charge a month (0.4; absent or null: none).
+    #[serde(default)]
+    pub minimum_charge: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,6 +95,19 @@ pub fn simulate(request: &Request) -> Result<Outcome, Invalid> {
         .collect::<Result<Vec<_>, Invalid>>()?;
     bands.sort_by_key(|(min, _, _)| *min);
     let fee = money(&request.standing_fee, "standing fee")?;
+    let minimum = match &request.minimum_charge {
+        Some(text) if !text.trim().is_empty() => Some(money(text, "minimum charge")?),
+        _ => None,
+    };
+    if request.band_mode == bill::BandMode::Stepped && bands.first().is_none_or(|(min, _, _)| *min != 0) {
+        return Err(Invalid("A step-by-step tariff's first band must start at 0 m³.".into()));
+    }
+    let tariff = bill::Tariff {
+        brackets: &bands,
+        standing_fee: fee,
+        mode: request.band_mode,
+        minimum_charge: minimum,
+    };
 
     let (mut charged_total, mut proposed_total) = (0i128, 0i128);
     let (mut more, mut less, mut same, mut uncovered) = (0, 0, 0, 0);
@@ -95,15 +115,14 @@ pub fn simulate(request: &Request) -> Result<Outcome, Invalid> {
     let mut changes: Vec<(usize, i128, i128)> = Vec::new();
     for (index, past) in request.bills.iter().enumerate() {
         let charged = money(&past.charged, "charged")?;
-        let proposed = match bill::calculate(
-            &bands,
-            fee,
+        let proposed = match bill::calculate_tariff(
+            &tariff,
             reading(&past.previous, "previous reading")?,
             reading(&past.current, "reading")?,
             past.months,
         ) {
             Ok(charges) => charges.total_charges,
-            Err(Refused::NoBracket { .. } | Refused::CurrentBelowPrevious) => {
+            Err(Refused::NoBracket { .. } | Refused::CurrentBelowPrevious | Refused::SteppedNotFromZero) => {
                 uncovered += 1;
                 continue;
             }
@@ -185,6 +204,8 @@ mod tests {
     fn the_same_tariff_changes_nothing() {
         // 0–13.9999 at 100, then 150; 50 a month standing fee: what these bills were charged.
         let request = Request {
+            band_mode: bill::BandMode::Whole,
+            minimum_charge: None,
             bills: vec![
                 past("2026-09-01", "0", "10", 1, "1050.00"),
                 past("2026-10-01", "10", "30", 1, "3050.00"),
@@ -203,6 +224,8 @@ mod tests {
     #[test]
     fn a_higher_top_band_costs_heavy_users_more() {
         let request = Request {
+            band_mode: bill::BandMode::Whole,
+            minimum_charge: None,
             bills: vec![
                 past("2026-09-01", "0", "10", 1, "1050.00"),
                 past("2026-10-01", "10", "30", 1, "3050.00"),
@@ -231,6 +254,8 @@ mod tests {
     #[test]
     fn counts_bills_a_gap_between_bands_leaves_without_a_charge() {
         let request = Request {
+            band_mode: bill::BandMode::Whole,
+            minimum_charge: None,
             bills: vec![past("2026-09-01", "0", "12", 1, "1250.00")],
             brackets: vec![band("0", Some("9.9999"), "100.00"), band("14", None, "150.00")],
             standing_fee: "50.00".into(),
@@ -242,10 +267,62 @@ mod tests {
     #[test]
     fn says_which_number_it_cannot_read() {
         let request = Request {
+            band_mode: bill::BandMode::Whole,
+            minimum_charge: None,
             bills: vec![],
             brackets: vec![band("0", None, "1O0")],
             standing_fee: "50".into(),
         };
         assert_eq!(simulate(&request).unwrap_err(), Invalid("rate \"1O0\" is not an amount".into()));
+    }
+
+    #[test]
+    fn tries_a_step_by_step_tariff_with_a_minimum_charge() {
+        // Belbur's bands 0–3.9999 @ 95 and 4+ @ 125, standing 200, minimum 300 a month.
+        let brackets = vec![
+            Band {
+                min: "0".into(),
+                max: Some("3.9999".into()),
+                rate: "95".into(),
+            },
+            Band {
+                min: "4".into(),
+                max: None,
+                rate: "125".into(),
+            },
+        ];
+        let request = Request {
+            band_mode: bill::BandMode::Stepped,
+            minimum_charge: Some("300".into()),
+            // 10 m³: 4 × 95 + 6 × 125 = 1,130 + 200; 0.5 m³: 47.50 + 200, topped up to 300.
+            bills: vec![
+                past("2026-10-01", "0", "10", 1, "1450.00"),
+                past("2026-10-01", "0", "0.5", 1, "247.50"),
+            ],
+            brackets,
+            standing_fee: "200".into(),
+        };
+        let outcome = simulate(&request).unwrap();
+        assert_eq!(outcome.proposed, "1630.00");
+        assert_eq!((outcome.more, outcome.less), (1, 1));
+    }
+
+    #[test]
+    fn refuses_a_step_by_step_proposal_that_does_not_start_at_zero() {
+        let request = Request {
+            band_mode: bill::BandMode::Stepped,
+            minimum_charge: None,
+            bills: vec![past("2026-10-01", "0", "10", 1, "1450.00")],
+            brackets: vec![Band {
+                min: "1".into(),
+                max: None,
+                rate: "95".into(),
+            }],
+            standing_fee: "200".into(),
+        };
+        assert_eq!(
+            simulate(&request).unwrap_err().0,
+            "A step-by-step tariff's first band must start at 0 m³."
+        );
     }
 }

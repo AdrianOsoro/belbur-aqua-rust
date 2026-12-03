@@ -70,3 +70,12 @@ Not checked: payments.
 
 When `BillingService::calculateForTariff()` changes, change `calculate()` in `src/lib.rs` to match, add a bill
 to the Laravel test's scenario if the change needs one, and regenerate the fixture.
+
+## Format 3 (0.3.0): the billing engine
+
+A tariff may charge its bands **step by step** (`band_mode: "STEPPED"`: each band its own part, from its minimum
+to the next band's, both times the months covered; each band's charge rounded to the cent) and set a **minimum
+charge** a month (the bill is topped up to the minimum times its months, as its own line). Each bill carries its
+`water_bands` and `minimum_top_up`, and both are checked: band for band, and the top-up to the cent. The rules
+come from `belbur_rules::bill::calculate_tariff`, which matches PHP on over 7,000 bills (belbur-rules'
+`bill_parity` test). Formats 1 and 2 are still read (whole-band, no minimum).

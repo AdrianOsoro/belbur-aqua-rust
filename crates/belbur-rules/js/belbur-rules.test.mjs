@@ -57,3 +57,21 @@ test('suggests the reading meant when two neighbouring digits look swapped', () 
     // An ordinary reading: nothing.
     assert.equal(rules.checkReading({ reading: '1245', previous_reading: '1230', usual_use: '15', months: 1 }).likely_swap, undefined);
 });
+
+test('tries a step-by-step tariff with a minimum charge on past bills', () => {
+    const outcome = rules.simulateTariff({
+        band_mode: 'STEPPED',
+        minimum_charge: '300',
+        standing_fee: '200',
+        brackets: [{ min: '0', max: '3.9999', rate: '95' }, { min: '4', max: null, rate: '125' }],
+        // 10 m³: 4 × 95 + 6 × 125 + 200 = 1,330; 0.5 m³: 47.50 + 200, topped up to 300.
+        bills: [
+            { period: '2026-10-01', previous: '0', current: '10', months: 1, charged: '1450.00' },
+            { period: '2026-10-01', previous: '0', current: '0.5', months: 1, charged: '247.50' },
+        ],
+    });
+    assert.equal(outcome.proposed, '1630.00');
+    assert.deepEqual([outcome.more, outcome.less], [1, 1]);
+    // Without band_mode: whole-band, as before.
+    assert.equal(rules.simulateTariff({ standing_fee: '0', brackets: [{ min: '0', max: null, rate: '10' }], bills: [{ period: '2026-10-01', previous: '0', current: '1', months: 1, charged: '10.00' }] }).proposed, '10.00');
+});
