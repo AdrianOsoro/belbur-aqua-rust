@@ -14,14 +14,15 @@
 //!   to the next band's (both times the months covered); each band's charge is rounded to the cent and the
 //!   consumption charge is their sum; the rate is the highest band reached.
 //! - A minimum charge a month (format 3) tops the bill up to the minimum times the months, as its own line.
-//! - total = consumption charge + standing fee + minimum top-up.
+//! - Levies (format 4): each a percentage of the consumption charge only, to the cent, halves away from zero.
+//! - total = consumption charge + standing fee + minimum top-up + levies.
 //! - The tariff is the one for the connection's category in force on the billing month (latest start wins).
 //!
 //! The charges are checked against the bill's own tariff, as a correction recalculates them; a bill on a
 //! different tariff than the one in force is reported separately.
 
 // The billing rules and exact decimals live in belbur-rules, shared with the phone (WebAssembly).
-pub use belbur_rules::bill::{BandMode, Charges, Refused, Tariff as Rules, WaterBand, calculate, calculate_tariff};
+pub use belbur_rules::bill::{BandMode, Charges, Levy, Refused, Tariff as Rules, WaterBand, calculate, calculate_tariff};
 pub use belbur_rules::fixed;
 use fixed::{MONEY, READING};
 pub mod schedule;
@@ -31,8 +32,8 @@ use serde::{Deserialize, Serialize};
 /// The newest export format read. Format 1 has the charges only; format 2 adds what months covered and due
 /// dates are checked from (each bill's issue day, due date, revised flag and previous billing month, and each
 /// connection's history); format 3 adds each tariff's band mode and minimum charge and each bill's bands and
-/// minimum top-up (the billing engine).
-pub const FORMAT: u32 = 3;
+/// minimum top-up (the billing engine); format 4 adds each tariff's levies and each bill's levies and their total.
+pub const FORMAT: u32 = 4;
 
 #[derive(Debug, Deserialize)]
 pub struct Export {
@@ -64,6 +65,9 @@ pub struct Tariff {
     pub band_mode: BandMode,
     #[serde(default)]
     pub minimum_charge: Option<String>,
+    /// Format 4 (before: none).
+    #[serde(default)]
+    pub levies: Vec<TariffLevy>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -71,6 +75,21 @@ pub struct Bracket {
     pub min_consumption: String,
     pub max_consumption: Option<String>,
     pub rate_per_m3: String,
+}
+
+/// A tariff's levy, as the app exports it.
+#[derive(Debug, Deserialize)]
+pub struct TariffLevy {
+    pub name: String,
+    pub percent: String,
+}
+
+/// One levy on a stored bill, as the app wrote it.
+#[derive(Debug, Deserialize)]
+pub struct StoredLevy {
+    pub name: String,
+    pub percent: String,
+    pub amount: String,
 }
 
 /// One band of a stored step-by-step bill, as the app wrote it.
@@ -103,6 +122,11 @@ pub struct Bill {
     pub water_bands: Option<Vec<StoredBand>>,
     #[serde(default)]
     pub minimum_top_up: Option<String>,
+    /// Format 4: the levies it charged (before: none).
+    #[serde(default)]
+    pub levies: Option<Vec<StoredLevy>>,
+    #[serde(default)]
+    pub levies_total: Option<String>,
     /// Format 2 from here on.
     #[serde(default)]
     pub connection_id: Option<u64>,
@@ -148,6 +172,7 @@ struct ParsedTariff<'a> {
     /// (minimum, maximum, rate), lowest minimum first.
     brackets: Vec<(i128, Option<i128>, i128)>,
     minimum_charge: Option<i128>,
+    levies: Vec<(String, i128)>,
 }
 
 pub fn check(export: &Export) -> Result<Report, Invalid> {
@@ -222,6 +247,7 @@ fn check_bill(bill: &Bill, tariffs: &[ParsedTariff]) -> Result<Vec<Finding>, Inv
         standing_fee: tariff.standing_fee,
         mode: tariff.source.band_mode,
         minimum_charge: tariff.minimum_charge,
+        levies: &tariff.levies,
     };
     match calculate_tariff(&rules, previous, current, bill.months_covered) {
         Err(Refused::SteppedNotFromZero) => {
@@ -311,6 +337,38 @@ fn check_bill(bill: &Bill, tariffs: &[ParsedTariff]) -> Result<Vec<Finding>, Inv
                 ),
                 None => None,
             };
+            // Levies, line for line: name, percentage and amount, and their total.
+            let stored_levies = match &bill.levies {
+                Some(levies) => levies
+                    .iter()
+                    .map(|l| {
+                        Ok(Levy {
+                            name: l.name.clone(),
+                            percent: number(&l.percent, 4, "levies.percent")?,
+                            amount: number(&l.amount, MONEY, "levies.amount")?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, Invalid>>()?,
+                None => Vec::new(),
+            };
+            if expected.levies != stored_levies {
+                findings.push(finding(
+                    "levies",
+                    Some(levies_text(&expected.levies)),
+                    Some(levies_text(&stored_levies)),
+                ));
+            }
+            let levies_total = match &bill.levies_total {
+                Some(text) => number(text, MONEY, "levies_total")?,
+                None => 0,
+            };
+            if expected.levies_total != levies_total {
+                findings.push(finding(
+                    "levies_total",
+                    Some(fixed::format(expected.levies_total, MONEY)),
+                    Some(fixed::format(levies_total, MONEY)),
+                ));
+            }
             if expected.water_bands != stored_bands {
                 findings.push(finding(
                     "water_bands",
@@ -321,6 +379,18 @@ fn check_bill(bill: &Bill, tariffs: &[ParsedTariff]) -> Result<Vec<Finding>, Inv
         }
     }
     Ok(findings)
+}
+
+/// Levies as one line for a finding: "Sewerage levy 10.0000% = 207.50; …" (none: "none").
+fn levies_text(levies: &[Levy]) -> String {
+    if levies.is_empty() {
+        return "none".into();
+    }
+    levies
+        .iter()
+        .map(|l| format!("{} {}% = {}", l.name, fixed::format(l.percent, 4), fixed::format(l.amount, MONEY)))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// Bands as one line for a finding: "0–4 m³ 4 × 95.00 = 380.00; 4–7 m³ …".
@@ -414,11 +484,22 @@ fn parse_tariff(tariff: &Tariff) -> Result<ParsedTariff<'_>, Invalid> {
         Some(text) => Some(fixed::parse(text, MONEY).ok_or_else(|| invalid("minimum_charge", text))?),
         None => None,
     };
+    let levies = tariff
+        .levies
+        .iter()
+        .map(|l| {
+            Ok((
+                l.name.clone(),
+                fixed::parse(&l.percent, 4).ok_or_else(|| invalid("levies.percent", &l.percent))?,
+            ))
+        })
+        .collect::<Result<Vec<_>, Invalid>>()?;
     Ok(ParsedTariff {
         source: tariff,
         standing_fee,
         brackets,
         minimum_charge,
+        levies,
     })
 }
 
@@ -467,7 +548,7 @@ mod tests {
     /// 80.00 a month) and one bill for `used` m³, stored as the app made it unless `tamper` changes it.
     fn stepped_export(used: &str, tamper: impl FnOnce(&mut serde_json::Value)) -> Export {
         let mut json = serde_json::json!({
-            "format": 3, "period": null, "reading_cutoff_day": 25,
+            "format": 4, "period": null, "reading_cutoff_day": 25,
             // (A connection billed every month since September: the months-covered check finds nothing.)
             "connections": [{"id": 5, "connected_at": "2026-01-01", "status_events": [],
                 "first_meter": {"installed_at": "2026-01-01", "initial_reading_on": "2026-01-01", "created_on": "2026-01-01"}}],
@@ -491,6 +572,7 @@ mod tests {
                 standing_fee: 5_000,
                 mode: BandMode::Stepped,
                 minimum_charge: Some(8_000),
+                levies: &[],
             },
             1_000_000,
             1_000_000 + used_units,
@@ -539,9 +621,52 @@ mod tests {
     }
 
     #[test]
-    fn reads_formats_one_to_three_only() {
+    fn reads_formats_one_to_four_only() {
         let mut export = stepped_export("20.0000", |_| {});
-        export.format = 4;
+        export.format = 5;
         assert!(check(&export).is_err());
+    }
+
+    /// The same bill with a 10% sewerage levy on the tariff and the bill (as the app would make it).
+    fn levied_export(tamper: impl FnOnce(&mut serde_json::Value)) -> Export {
+        let mut export = stepped_export("20.0000", |_| {});
+        // 20 m³ stepped: water 2,300.00; the levy 230.00; total 2,300 + 50 + 230.
+        export.tariffs[0].levies = vec![TariffLevy {
+            name: "Sewerage levy".into(),
+            percent: "10.0000".into(),
+        }];
+        let bill = &mut export.bills[0];
+        bill.levies = Some(vec![StoredLevy {
+            name: "Sewerage levy".into(),
+            percent: "10.0000".into(),
+            amount: "230.00".into(),
+        }]);
+        bill.levies_total = Some("230.00".into());
+        bill.total_charges = "2580.00".into();
+        let mut json = serde_json::json!({"tamper": null});
+        tamper(&mut json);
+        if let Some(amount) = json["levy_amount"].as_str() {
+            bill.levies.as_mut().unwrap()[0].amount = amount.into();
+        }
+        if json["drop_levy"].as_bool() == Some(true) {
+            bill.levies = None;
+            bill.levies_total = Some("0.00".into());
+            bill.total_charges = "2350.00".into();
+        }
+        export
+    }
+
+    #[test]
+    fn passes_a_correctly_levied_bill() {
+        assert!(checks(&levied_export(|_| {})).is_empty());
+    }
+
+    #[test]
+    fn finds_a_wrong_levy_and_a_levy_left_off() {
+        assert_eq!(checks(&levied_export(|j| j["levy_amount"] = "229.00".into())), vec!["levies"]);
+        assert_eq!(
+            checks(&levied_export(|j| j["drop_levy"] = true.into())),
+            vec!["total_charges", "levies", "levies_total"]
+        );
     }
 }

@@ -79,3 +79,9 @@ charge** a month (the bill is topped up to the minimum times its months, as its 
 `water_bands` and `minimum_top_up`, and both are checked: band for band, and the top-up to the cent. The rules
 come from `belbur_rules::bill::calculate_tariff`, which matches PHP on over 7,000 bills (belbur-rules'
 `bill_parity` test). Formats 1 and 2 are still read (whole-band, no minimum).
+
+## Format 4 (0.4.0): levies
+
+A tariff may carry levies (`levies: [{name, percent}]`), each a percentage of the bill's consumption charge only
+(not the standing fee or a minimum top-up), to the cent, halves away from zero. Each bill carries its `levies`
+(`[{name, percent, amount}]`) and `levies_total`; both are checked line for line, and the total includes them.

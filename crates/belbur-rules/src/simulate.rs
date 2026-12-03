@@ -18,6 +18,16 @@ pub struct Request {
     /// A proposed minimum charge a month (0.4; absent or null: none).
     #[serde(default)]
     pub minimum_charge: Option<String>,
+    /// Proposed levies, each a percentage of the water charge (0.5; absent: none).
+    #[serde(default)]
+    pub levies: Vec<ProposedLevy>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProposedLevy {
+    pub name: String,
+    /// "10", "2.5": a percentage of the water charge, more than 0 and at most 100.
+    pub percent: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,11 +112,24 @@ pub fn simulate(request: &Request) -> Result<Outcome, Invalid> {
     if request.band_mode == bill::BandMode::Stepped && bands.first().is_none_or(|(min, _, _)| *min != 0) {
         return Err(Invalid("A step-by-step tariff's first band must start at 0 m³.".into()));
     }
+    let mut levies = Vec::new();
+    for levy in &request.levies {
+        let percent = fixed::parse(levy.percent.trim(), 4)
+            .filter(|p| *p > 0 && *p <= 1_000_000)
+            .ok_or_else(|| {
+                Invalid(format!(
+                    "A levy is more than 0% and at most 100% of the water charge, not {:?}.",
+                    levy.percent
+                ))
+            })?;
+        levies.push((levy.name.clone(), percent));
+    }
     let tariff = bill::Tariff {
         brackets: &bands,
         standing_fee: fee,
         mode: request.band_mode,
         minimum_charge: minimum,
+        levies: &levies,
     };
 
     let (mut charged_total, mut proposed_total) = (0i128, 0i128);
@@ -206,6 +229,7 @@ mod tests {
         let request = Request {
             band_mode: bill::BandMode::Whole,
             minimum_charge: None,
+            levies: Vec::new(),
             bills: vec![
                 past("2026-09-01", "0", "10", 1, "1050.00"),
                 past("2026-10-01", "10", "30", 1, "3050.00"),
@@ -226,6 +250,7 @@ mod tests {
         let request = Request {
             band_mode: bill::BandMode::Whole,
             minimum_charge: None,
+            levies: Vec::new(),
             bills: vec![
                 past("2026-09-01", "0", "10", 1, "1050.00"),
                 past("2026-10-01", "10", "30", 1, "3050.00"),
@@ -256,6 +281,7 @@ mod tests {
         let request = Request {
             band_mode: bill::BandMode::Whole,
             minimum_charge: None,
+            levies: Vec::new(),
             bills: vec![past("2026-09-01", "0", "12", 1, "1250.00")],
             brackets: vec![band("0", Some("9.9999"), "100.00"), band("14", None, "150.00")],
             standing_fee: "50.00".into(),
@@ -269,6 +295,7 @@ mod tests {
         let request = Request {
             band_mode: bill::BandMode::Whole,
             minimum_charge: None,
+            levies: Vec::new(),
             bills: vec![],
             brackets: vec![band("0", None, "1O0")],
             standing_fee: "50".into(),
@@ -294,6 +321,7 @@ mod tests {
         let request = Request {
             band_mode: bill::BandMode::Stepped,
             minimum_charge: Some("300".into()),
+            levies: Vec::new(),
             // 10 m³: 4 × 95 + 6 × 125 = 1,130 + 200; 0.5 m³: 47.50 + 200, topped up to 300.
             bills: vec![
                 past("2026-10-01", "0", "10", 1, "1450.00"),
@@ -312,6 +340,7 @@ mod tests {
         let request = Request {
             band_mode: bill::BandMode::Stepped,
             minimum_charge: None,
+            levies: Vec::new(),
             bills: vec![past("2026-10-01", "0", "10", 1, "1450.00")],
             brackets: vec![Band {
                 min: "1".into(),
@@ -323,6 +352,46 @@ mod tests {
         assert_eq!(
             simulate(&request).unwrap_err().0,
             "A step-by-step tariff's first band must start at 0 m³."
+        );
+    }
+
+    #[test]
+    fn tries_proposed_levies_on_the_water_charge_only() {
+        // 10 m³ at a flat 100: water 1,000 + 200 standing; a 10% levy is 100.00 and 2.5% is 25.00.
+        let request = Request {
+            band_mode: bill::BandMode::Whole,
+            minimum_charge: None,
+            levies: vec![
+                ProposedLevy {
+                    name: "Sewerage levy".into(),
+                    percent: "10".into(),
+                },
+                ProposedLevy {
+                    name: "Conservation levy".into(),
+                    percent: "2.5".into(),
+                },
+            ],
+            bills: vec![past("2026-10-01", "0", "10", 1, "1200.00")],
+            brackets: vec![Band {
+                min: "0".into(),
+                max: None,
+                rate: "100".into(),
+            }],
+            standing_fee: "200".into(),
+        };
+        assert_eq!(simulate(&request).unwrap().proposed, "1325.00");
+        let too_much = Request {
+            levies: vec![ProposedLevy {
+                name: "Too much".into(),
+                percent: "101".into(),
+            }],
+            ..request
+        };
+        assert!(
+            simulate(&too_much)
+                .unwrap_err()
+                .0
+                .starts_with("A levy is more than 0% and at most 100%")
         );
     }
 }
