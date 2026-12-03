@@ -8,6 +8,7 @@ server-side tool:
 | `consumption` | The high-use question ("far above this meter's usual use: check the dial"), and the phone's checks on a typed reading | `App\Services\ConsumptionCheck` |
 | `bill` | What a bill charges for two readings on a tariff: whole-band or *(0.4)* step-by-step bands (each band charges its own part, its charge rounded to the cent), *(0.4)* a minimum charge a month added as its own line, and *(0.5)* levies, each a percentage of the water charge to the cent, each its own line | `BillingService::calculateForTariff()` |
 | `swap` *(0.3)* | Two neighbouring digits swapped (1425 typed for 1245): the reading meant, when exactly one swap gives this meter's usual use. A suggestion on the phone (`check_reading`'s `likely_swap`) and meter-patterns' nightly `swapped_digits`: one copy for both | None: the server never suggests readings |
+| `quote` *(0.6)* | What a bill would be for so much water (or two readings) on a tariff, every line as a real bill: bands, standing fee, minimum, levies, and the early payment discount on offer. The office's bill calculator at the counter | `BillingService::calculateForTariff()` (through `bill`) |
 | `fixed` | Exact decimals as whole units, with no floats | `App\Support\Decimal` (bcmath) |
 | `php` | The PHP number behaviours messages depend on: `(string) $float`, `round()`, `Decimal::format()` | PHP 8.4 |
 

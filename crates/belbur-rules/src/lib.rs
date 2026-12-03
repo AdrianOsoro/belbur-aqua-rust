@@ -9,6 +9,7 @@
 //! - [`bill`] holds `BillingService::calculateForTariff()`.
 //! - [`consumption`] holds `ConsumptionCheck` (the high-use question) and the phone's checks on a typed reading.
 //! - [`swap`] finds two neighbouring digits swapped (1425 for 1245): the phone's suggestion and the nightly scan's.
+//! - [`quote`] works out a bill for so much water on a tariff, line by line (the office's bill calculator).
 //! - [`simulate`] tries a proposed tariff on past bills (the Tariffs page's "Try a change").
 //! - [`php`] holds the PHP number behaviours the messages depend on.
 
@@ -16,6 +17,7 @@ pub mod bill;
 pub mod consumption;
 pub mod fixed;
 pub mod php;
+pub mod quote;
 pub mod simulate;
 pub mod swap;
 
