@@ -21,7 +21,11 @@ fn run() -> Result<bool, String> {
     } else {
         Box::new(std::fs::File::open(ledger).map_err(|_| "Could not read ledger.")?)
     };
-    let ledger: Ledger = serde_json::from_reader(input).map_err(|_| "Invalid ledger JSON.")?;
+    let envelope: serde_json::Value = serde_json::from_reader(input).map_err(|_| "Invalid ledger JSON.")?;
+    if envelope.get("format").and_then(|n| n.as_u64()) != Some(1) {
+        return Err("Unsupported ledger format.".into());
+    }
+    let ledger: Ledger = serde_json::from_value(envelope).map_err(|_| "Invalid ledger fields.")?;
     let report = reconcile(&bytes, limit, zone, ledger)?;
     if json {
         println!("{report}");

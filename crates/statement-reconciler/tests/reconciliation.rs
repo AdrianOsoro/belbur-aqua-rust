@@ -40,17 +40,142 @@ fn compares_both_directions_with_split_payments_repeated_receipts_and_a_later_re
     );
 }
 
+fn rejection(field: &str, value: Value) -> String {
+    let mut data = ledger();
+    data[field] = value;
+    run(data).unwrap_err()
+}
+
 #[test]
-fn refuses_incomplete_ledger_scope_duplicate_payments_and_invalid_amounts() {
-    let mut ledger = ledger();
-    for (field, bad) in [("from", json!("2026-11-01")), ("codes", json!([])), ("format", json!(2))] {
-        let mut invalid = ledger.clone();
-        invalid[field] = bad;
-        assert!(run(invalid).is_err());
-    }
-    ledger["payments"][1]["id"] = json!(1);
-    assert!(run(ledger.clone()).is_err());
-    ledger["payments"][1]["id"] = json!(2);
-    ledger["payments"][1]["amount"] = json!("99.123");
-    assert!(run(ledger).is_err());
+fn refuses_a_different_start_date() {
+    assert_eq!(
+        rejection("from", json!("2026-11-01")),
+        "The supplied ledger covers different days or receipt codes."
+    );
+}
+
+#[test]
+fn refuses_a_missing_receipt_scope() {
+    assert_eq!(
+        rejection("codes", json!([])),
+        "The supplied ledger covers different days or receipt codes."
+    );
+}
+
+#[test]
+fn refuses_an_unknown_format() {
+    assert_eq!(rejection("format", json!(2)), "Unsupported ledger format.");
+}
+
+#[test]
+fn refuses_duplicate_payment_ids() {
+    let mut data = ledger();
+    data["payments"][1]["id"] = json!(1);
+    assert_eq!(run(data).unwrap_err(), "A payment ID was exported twice.");
+}
+
+#[test]
+fn identifies_the_payment_with_an_invalid_amount() {
+    let mut data = ledger();
+    data["payments"][1]["amount"] = json!("99.123");
+    assert_eq!(
+        run(data).unwrap_err(),
+        "Payment 2 amount is not a non-negative decimal with at most two places."
+    );
+}
+
+fn payment_error(code: &str, in_period: bool) -> String {
+    let mut data = ledger();
+    data["payments"][0]["code"] = json!(code);
+    data["payments"][0]["in_period"] = json!(in_period);
+    run(data).unwrap_err()
+}
+
+#[test]
+fn refuses_a_lowercase_receipt_instead_of_reporting_it_missing() {
+    assert_eq!(
+        payment_error("qk00000001", true),
+        "Payment 1 code must be uppercase and contain no whitespace."
+    );
+}
+#[test]
+fn refuses_whitespace_instead_of_reporting_the_payment_missing() {
+    assert_eq!(
+        payment_error("  \t", true),
+        "Payment 1 code must be uppercase and contain no whitespace."
+    );
+}
+#[test]
+fn refuses_an_out_of_period_unmentioned_receipt() {
+    assert_eq!(
+        payment_error("QK99999999", false),
+        "Payment 1 outside the covered period has no statement code."
+    );
+}
+#[test]
+fn refuses_an_out_of_period_payment_without_a_code() {
+    assert_eq!(
+        payment_error("", false),
+        "Payment 1 outside the covered period has no statement code."
+    );
+}
+
+#[test]
+fn refuses_an_empty_statement() {
+    let header = b"Receipt No.,Completion Time,Paid In\n";
+    let data = serde_json::from_value(ledger()).unwrap();
+    assert_eq!(reconcile(header, 100, Nairobi, data).unwrap_err(), statement_reconciler::EMPTY);
+}
+
+fn cli(input: &Value) -> std::process::Output {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let csv = concat!(env!("CARGO_MANIFEST_DIR"), "/../statement-reader/tests/fixtures/portal-export.csv");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_statement-reconciler"))
+        .args(["--json", csv, "10000", "Africa/Nairobi", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn portal_ledger() -> Value {
+    let statement: Value = serde_json::from_str(include_str!("../../statement-reader/tests/fixtures/portal-export.expected.json")).unwrap();
+    let rows = statement["rows"].as_array().unwrap();
+    let dates: Vec<_> = rows.iter().map(|r| &r["paid_at"].as_str().unwrap()[..10]).collect();
+    let codes: Vec<_> = rows.iter().map(|r| &r["receipt"]).collect();
+    let payments: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| json!({"id":i+1,"code":r["receipt"],"amount":r["amount"],"in_period":true}))
+        .collect();
+    json!({"format":1,"from":dates.iter().min(),"to":dates.iter().max(),"codes":codes,"payments":payments,"ignored":[]})
+}
+
+#[test]
+fn cli_exits_zero_when_the_statement_matches() {
+    let out = cli(&portal_ledger());
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+}
+#[test]
+fn cli_exits_one_with_findings() {
+    let mut data = portal_ledger();
+    data["payments"] = json!([]);
+    let out = cli(&data);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        !serde_json::from_slice::<Value>(&out.stdout).unwrap()["not_recorded"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+#[test]
+fn cli_exits_two_for_an_unknown_format_before_reading_its_fields() {
+    let out = cli(&json!({"format":2,"different_field":0}));
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with("Unsupported ledger format.\nusage:"));
 }

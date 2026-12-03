@@ -91,7 +91,27 @@ pub fn reconcile(bytes: &[u8], limit: usize, zone: Tz, ledger: Ledger) -> Result
         if !seen.insert(payment.id) {
             return Err("A payment ID was exported twice.".into());
         }
-        let amount = cents(&payment.amount)?;
+        if payment.code.bytes().any(|c| c.is_ascii_lowercase() || c.is_ascii_whitespace()) {
+            return Err(format!("Payment {} code must be uppercase and contain no whitespace.", payment.id));
+        }
+        if !payment.in_period && !ledger.codes.contains(&payment.code) {
+            return Err(format!("Payment {} outside the covered period has no statement code.", payment.id));
+        }
+        if !payment.code.is_empty()
+            && !ledger.codes.contains(&payment.code)
+            && !payment
+                .code
+                .strip_prefix('#')
+                .is_some_and(|alias| !alias.is_empty() && alias.bytes().all(|c| c.is_ascii_digit()))
+        {
+            return Err(format!("Payment {} has an unrecognised ledger reference alias.", payment.id));
+        }
+        let amount = cents(&payment.amount).map_err(|_| {
+            format!(
+                "Payment {} amount is not a non-negative decimal with at most two places.",
+                payment.id
+            )
+        })?;
         if payment.in_period {
             recorded_count += 1;
             recorded_total += amount;
