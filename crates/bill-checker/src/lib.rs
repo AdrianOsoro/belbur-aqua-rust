@@ -10,14 +10,18 @@
 //! - consumption charge = all the water used × the band's rate, rounded to the cent, halves away from zero.
 //! - standing fee = the tariff's standing fee × the months covered (none while disconnected all month is
 //!   already in `months_covered`).
-//! - total = consumption charge + standing fee.
+//! - Step by step (a tariff's band mode STEPPED, format 3): each band charges only its own part, from its minimum
+//!   to the next band's (both times the months covered); each band's charge is rounded to the cent and the
+//!   consumption charge is their sum; the rate is the highest band reached.
+//! - A minimum charge a month (format 3) tops the bill up to the minimum times the months, as its own line.
+//! - total = consumption charge + standing fee + minimum top-up.
 //! - The tariff is the one for the connection's category in force on the billing month (latest start wins).
 //!
 //! The charges are checked against the bill's own tariff, as a correction recalculates them; a bill on a
 //! different tariff than the one in force is reported separately.
 
 // The billing rules and exact decimals live in belbur-rules, shared with the phone (WebAssembly).
-pub use belbur_rules::bill::{Charges, Refused, calculate};
+pub use belbur_rules::bill::{BandMode, Charges, Refused, Tariff as Rules, WaterBand, calculate, calculate_tariff};
 pub use belbur_rules::fixed;
 use fixed::{MONEY, READING};
 pub mod schedule;
@@ -26,8 +30,9 @@ use serde::{Deserialize, Serialize};
 
 /// The newest export format read. Format 1 has the charges only; format 2 adds what months covered and due
 /// dates are checked from (each bill's issue day, due date, revised flag and previous billing month, and each
-/// connection's history).
-pub const FORMAT: u32 = 2;
+/// connection's history); format 3 adds each tariff's band mode and minimum charge and each bill's bands and
+/// minimum top-up (the billing engine).
+pub const FORMAT: u32 = 3;
 
 #[derive(Debug, Deserialize)]
 pub struct Export {
@@ -54,6 +59,11 @@ pub struct Tariff {
     #[serde(default)]
     pub due_days: Option<u32>,
     pub brackets: Vec<Bracket>,
+    /// Format 3 from here on (before: whole-band, no minimum).
+    #[serde(default)]
+    pub band_mode: BandMode,
+    #[serde(default)]
+    pub minimum_charge: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,6 +71,16 @@ pub struct Bracket {
     pub min_consumption: String,
     pub max_consumption: Option<String>,
     pub rate_per_m3: String,
+}
+
+/// One band of a stored step-by-step bill, as the app wrote it.
+#[derive(Debug, Deserialize)]
+pub struct StoredBand {
+    pub from: String,
+    pub to: Option<String>,
+    pub m3: String,
+    pub rate: String,
+    pub charge: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -78,6 +98,11 @@ pub struct Bill {
     pub standing_fee: String,
     pub total_charges: String,
     pub months_covered: u32,
+    /// Format 3: a step-by-step bill's bands, and what a minimum charge added (before: none).
+    #[serde(default)]
+    pub water_bands: Option<Vec<StoredBand>>,
+    #[serde(default)]
+    pub minimum_top_up: Option<String>,
     /// Format 2 from here on.
     #[serde(default)]
     pub connection_id: Option<u64>,
@@ -122,6 +147,7 @@ struct ParsedTariff<'a> {
     standing_fee: i128,
     /// (minimum, maximum, rate), lowest minimum first.
     brackets: Vec<(i128, Option<i128>, i128)>,
+    minimum_charge: Option<i128>,
 }
 
 pub fn check(export: &Export) -> Result<Report, Invalid> {
@@ -191,7 +217,20 @@ fn check_bill(bill: &Bill, tariffs: &[ParsedTariff]) -> Result<Vec<Finding>, Inv
     let previous = number(&bill.previous_reading, READING, "previous_reading")?;
     let current = number(&bill.current_reading, READING, "current_reading")?;
 
-    match calculate(&tariff.brackets, tariff.standing_fee, previous, current, bill.months_covered) {
+    let rules = Rules {
+        brackets: &tariff.brackets,
+        standing_fee: tariff.standing_fee,
+        mode: tariff.source.band_mode,
+        minimum_charge: tariff.minimum_charge,
+    };
+    match calculate_tariff(&rules, previous, current, bill.months_covered) {
+        Err(Refused::SteppedNotFromZero) => {
+            findings.push(finding(
+                "stepped_not_from_zero",
+                Some("0".into()),
+                tariff.brackets.first().map(|b| fixed::format(b.0, READING)),
+            ));
+        }
         Err(Refused::CurrentBelowPrevious) => {
             findings.push(finding(
                 "current_below_previous",
@@ -240,9 +279,66 @@ fn check_bill(bill: &Bill, tariffs: &[ParsedTariff]) -> Result<Vec<Finding>, Inv
                     findings.push(finding(check, Some(fixed::format(want, scale)), Some(fixed::format(have, scale))));
                 }
             }
+            let top_up = match &bill.minimum_top_up {
+                Some(text) => number(text, MONEY, "minimum_top_up")?,
+                None => 0,
+            };
+            if expected.minimum_top_up != top_up {
+                findings.push(finding(
+                    "minimum_top_up",
+                    Some(fixed::format(expected.minimum_top_up, MONEY)),
+                    Some(fixed::format(top_up, MONEY)),
+                ));
+            }
+            // The bands the bill prints must be the ones the rules give, band for band.
+            let stored_bands = match &bill.water_bands {
+                Some(bands) => Some(
+                    bands
+                        .iter()
+                        .map(|b| {
+                            Ok(WaterBand {
+                                from: number(&b.from, READING, "water_bands.from")?,
+                                to: match &b.to {
+                                    Some(to) => Some(number(to, READING, "water_bands.to")?),
+                                    None => None,
+                                },
+                                m3: number(&b.m3, READING, "water_bands.m3")?,
+                                rate: number(&b.rate, MONEY, "water_bands.rate")?,
+                                charge: number(&b.charge, MONEY, "water_bands.charge")?,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, Invalid>>()?,
+                ),
+                None => None,
+            };
+            if expected.water_bands != stored_bands {
+                findings.push(finding(
+                    "water_bands",
+                    expected.water_bands.as_deref().map(bands_text),
+                    stored_bands.as_deref().map(bands_text),
+                ));
+            }
         }
     }
     Ok(findings)
+}
+
+/// Bands as one line for a finding: "0–4 m³ 4 × 95.00 = 380.00; 4–7 m³ …".
+fn bands_text(bands: &[WaterBand]) -> String {
+    bands
+        .iter()
+        .map(|b| {
+            format!(
+                "{}–{} m³ {} × {} = {}",
+                fixed::format(b.from, READING),
+                b.to.map_or("more".into(), |to| fixed::format(to, READING)),
+                fixed::format(b.m3, READING),
+                fixed::format(b.rate, MONEY),
+                fixed::format(b.charge, MONEY)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// Format 2's checks: the months the bill covers and its due date.
@@ -314,10 +410,15 @@ fn parse_tariff(tariff: &Tariff) -> Result<ParsedTariff<'_>, Invalid> {
         .collect::<Result<Vec<_>, Invalid>>()?;
     // The lowest minimum first, as findBracket orders them.
     brackets.sort_by_key(|(min, _, _)| *min);
+    let minimum_charge = match &tariff.minimum_charge {
+        Some(text) => Some(fixed::parse(text, MONEY).ok_or_else(|| invalid("minimum_charge", text))?),
+        None => None,
+    };
     Ok(ParsedTariff {
         source: tariff,
         standing_fee,
         brackets,
+        minimum_charge,
     })
 }
 
@@ -360,5 +461,87 @@ mod tests {
             calculate(&[(10_000, None, 1)], 0, 0, 5_000, 1),
             Err(Refused::NoBracket { usage_per_month: 5_000 })
         );
+    }
+
+    /// A format-3 export with one stepped tariff (0–13.9999 at 100.00, 14+ at 150.00; standing 50.00; minimum
+    /// 80.00 a month) and one bill for `used` m³, stored as the app made it unless `tamper` changes it.
+    fn stepped_export(used: &str, tamper: impl FnOnce(&mut serde_json::Value)) -> Export {
+        let mut json = serde_json::json!({
+            "format": 3, "period": null, "reading_cutoff_day": 25,
+            // (A connection billed every month since September: the months-covered check finds nothing.)
+            "connections": [{"id": 5, "connected_at": "2026-01-01", "status_events": [],
+                "first_meter": {"installed_at": "2026-01-01", "initial_reading_on": "2026-01-01", "created_on": "2026-01-01"}}],
+            "tariffs": [{"id": 1, "category": "DOMESTIC", "effective_from": "2026-01-01", "effective_to": null,
+                "standing_fee": "50.00", "band_mode": "STEPPED", "minimum_charge": "80.00",
+                "brackets": [{"min_consumption": "0.0000", "max_consumption": "13.9999", "rate_per_m3": "100.00"},
+                             {"min_consumption": "14.0000", "max_consumption": null, "rate_per_m3": "150.00"}]}],
+            "bills": [{"id": 9, "bill_number": "BILL-9", "tariff_category": "DOMESTIC", "billing_period": "2026-10-01",
+                "tariff_schedule_id": 1, "previous_reading": "100.0000", "current_reading": "0", "consumption": used,
+                "rate_per_m3": "0", "consumption_charge": "0", "standing_fee": "50.00", "total_charges": "0",
+                "months_covered": 1, "minimum_top_up": "0.00", "water_bands": null,
+                "connection_id": 5, "previous_billing_period": "2026-09-01", "revised": false}]
+        });
+        let bill = &mut json["bills"][0];
+        let used_units = fixed::parse(used, READING).unwrap();
+        bill["current_reading"] = fixed::format(1_000_000 + used_units, READING).into();
+        let tariff = [(0, Some(139_999), 10_000), (140_000, None, 15_000)];
+        let charges = calculate_tariff(
+            &Rules {
+                brackets: &tariff,
+                standing_fee: 5_000,
+                mode: BandMode::Stepped,
+                minimum_charge: Some(8_000),
+            },
+            1_000_000,
+            1_000_000 + used_units,
+            1,
+        )
+        .unwrap();
+        bill["rate_per_m3"] = fixed::format(charges.rate_per_m3, MONEY).into();
+        bill["consumption_charge"] = fixed::format(charges.consumption_charge, MONEY).into();
+        bill["minimum_top_up"] = fixed::format(charges.minimum_top_up, MONEY).into();
+        bill["total_charges"] = fixed::format(charges.total_charges, MONEY).into();
+        bill["water_bands"] = charges
+            .water_bands
+            .unwrap()
+            .iter()
+            .map(|b| {
+                serde_json::json!({"from": fixed::format(b.from, READING), "to": b.to.map(|t| fixed::format(t, READING)),
+                "m3": fixed::format(b.m3, READING), "rate": fixed::format(b.rate, MONEY), "charge": fixed::format(b.charge, MONEY)})
+            })
+            .collect();
+        tamper(&mut json);
+        serde_json::from_value(json).unwrap()
+    }
+
+    fn checks(export: &Export) -> Vec<&'static str> {
+        check(export).unwrap().findings.iter().map(|f| f.check).collect()
+    }
+
+    #[test]
+    fn passes_a_correct_stepped_bill_and_a_topped_up_one() {
+        // 20 m³: 14 × 100 + 6 × 150 = 2,300.00; 0.1 m³: 10.00 + 50.00, topped up by 20.00 to the 80.00 minimum.
+        assert!(checks(&stepped_export("20.0000", |_| {})).is_empty());
+        let small = stepped_export("0.1000", |_| {});
+        assert_eq!(small.bills[0].minimum_top_up.as_deref(), Some("20.00"));
+        assert!(checks(&small).is_empty());
+    }
+
+    #[test]
+    fn finds_a_wrong_band_a_wrong_top_up_and_bands_on_a_whole_band_tariff() {
+        let band = stepped_export("20.0000", |j| j["bills"][0]["water_bands"][1]["charge"] = "899.00".into());
+        assert_eq!(checks(&band), vec!["water_bands"]);
+        let top_up = stepped_export("0.1000", |j| j["bills"][0]["minimum_top_up"] = "0.00".into());
+        assert_eq!(checks(&top_up), vec!["minimum_top_up"]);
+        // The same bill on a tariff that is whole-band: its charge and bands are both wrong for that tariff.
+        let whole = stepped_export("20.0000", |j| j["tariffs"][0]["band_mode"] = "WHOLE".into());
+        assert_eq!(checks(&whole), vec!["consumption_charge", "total_charges", "water_bands"]);
+    }
+
+    #[test]
+    fn reads_formats_one_to_three_only() {
+        let mut export = stepped_export("20.0000", |_| {});
+        export.format = 4;
+        assert!(check(&export).is_err());
     }
 }

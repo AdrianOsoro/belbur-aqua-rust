@@ -1,6 +1,6 @@
 [package]
 name = "belbur-rules"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 publish.workspace = true
 description = "Belbur Aqua's billing and reading rules, one copy for the server-side tools and (as WebAssembly) the agent's phone."
