@@ -117,7 +117,13 @@ pub fn check(export: &Export) -> Result<Report, Invalid> {
             zones.entry(zone).or_default().push(share.ratio());
         }
     }
-    let zone_ratio = |zone: &str| zones.get(zone).filter(|r| r.len() >= ZONE_METERS).map(|r| (median(r), r.len()));
+    // Each zone's median once (not again for every meter in it).
+    let zone_ratios: std::collections::HashMap<&str, (f64, usize)> = zones
+        .iter()
+        .filter(|(_, r)| r.len() >= ZONE_METERS)
+        .map(|(zone, r)| (*zone, (median(r), r.len())))
+        .collect();
+    let zone_ratio = |zone: &str| zone_ratios.get(zone).copied();
 
     let mut findings = Vec::new();
     for ((installation, bills), share) in export.installations.iter().zip(&parsed).zip(&shares) {
@@ -287,13 +293,15 @@ fn zone_share<'a>(bills: &[Read<'a>], latest: &str) -> Option<Share<'a>> {
     })
 }
 
-/// (the first of them, the use each month) when the last SAME_BILLS actual bills, a month each, used exactly the
-/// same, at least 2 m³.
+/// (the first of them, the use each month) when the meter's last SAME_BILLS bills are all actual readings, a month
+/// each, in consecutive calendar months, and used exactly the same, at least 2 m³. (Not the last SAME_BILLS actual
+/// bills with estimates between them: "the same in each of the last 4 months" must be four months in a row.)
 fn same_use<'a>(bills: &[Read<'a>]) -> Option<(&'a str, i64)> {
-    let actual: Vec<&Read> = bills.iter().filter(|b| !b.estimated).collect();
-    let last = actual.get(actual.len().checked_sub(SAME_BILLS)?..)?;
+    let last = bills.get(bills.len().checked_sub(SAME_BILLS)?..)?;
     let each = last[0].reading - last[0].previous;
-    (each >= 20_000 && last.iter().all(|b| b.months == 1 && b.reading - b.previous == each)).then(|| (last[0].period, each))
+    let in_a_row = last.windows(2).all(|pair| months_apart(pair[0].period, pair[1].period) == Some(1));
+    (each >= 20_000 && in_a_row && last.iter().all(|b| !b.estimated && b.months == 1 && b.reading - b.previous == each))
+        .then(|| (last[0].period, each))
 }
 
 /// Months from one "YYYY-MM-DD" period to another.
@@ -625,6 +633,24 @@ mod tests {
         // Three months, or small use: not.
         assert!(found_for(&zone(&[0, 0, 7, 7, 7], 0, 10), 1).is_empty());
         assert!(found_for(&zone(&[0, 1, 1, 1, 1], 0, 10), 1).is_empty());
+    }
+
+    #[test]
+    fn needs_four_months_in_a_row_for_guessed_readings() {
+        // 3 m³ actually read in January, February, April and May, with March and June estimated: not four months
+        // running, so nothing (found by review: it once said "in each of the last 4 months").
+        let mut export = zone(&[3, 3, 3, 3, 3, 3], 0, 10);
+        for at in [2, 5] {
+            export.installations[0].bills[at].estimated = true;
+        }
+        assert!(found_for(&export, 1).is_empty());
+        // A month skipped (no bill at all) breaks the run too.
+        let mut export = zone(&[3, 3, 3, 3, 3], 0, 10);
+        export.installations[0].bills.remove(2);
+        for (at, bill) in export.installations[0].bills.iter_mut().enumerate() {
+            bill.period = ["2026-01-01", "2026-02-01", "2026-04-01", "2026-05-01"][at].into();
+        }
+        assert!(found_for(&export, 1).is_empty());
     }
 
     #[test]
