@@ -66,6 +66,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "audit-patterns"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
