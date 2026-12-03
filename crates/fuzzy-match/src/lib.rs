@@ -46,6 +46,10 @@ const LIKELY: f64 = 0.5;
 const POSSIBLE: f64 = 0.3;
 /// Another customer whose score is this close fits about as well.
 const ABOUT_AS_WELL: f64 = 0.05;
+/// "Very likely" is said of one customer only: the best, and only this far ahead of the next. (A neighbour paying
+/// with their own phone and name, and a mistyped account that is exactly the other customer's number, had both
+/// customers "very likely".)
+const CLEAR_LEAD: f64 = 0.15;
 
 /// Two name words are the same word, allowing a spelling slip (Mwagni for Mwangi), from this Jaro-Winkler
 /// similarity. Only for words of 4 letters or more: short words must match exactly (Ann is not Ian).
@@ -124,8 +128,12 @@ pub struct Report {
 #[derive(Debug, Serialize)]
 pub struct Suggestion {
     pub transaction_id: u64,
-    /// Most likely first, at most three.
+    /// Most likely first, at most three. Empty when `many_fit` is set.
     pub candidates: Vec<Candidate>,
+    /// When more than three customers fit about as well as the best (20 John Kamaus who each pay KES 1,000), nobody
+    /// is suggested: showing three of them by id would hide the rest. This says how many fit, so staff search
+    /// instead. Null otherwise.
+    pub many_fit: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -173,10 +181,12 @@ pub fn check(export: &Export) -> Result<Report, Invalid> {
         }
     }
 
-    // How many customers have each name word, and each phone (worked out once).
+    // How many customers have each name word, each whole name, and each phone (worked out once).
     let mut word_customers: HashMap<&str, usize> = HashMap::new();
+    let mut name_customers: HashMap<String, usize> = HashMap::new();
     let mut phone_customers: HashMap<&str, usize> = HashMap::new();
     for c in &customers {
+        *name_customers.entry(whole_name(&c.words)).or_default() += 1;
         for word in c.words.iter().collect::<BTreeSet<_>>() {
             *word_customers.entry(word).or_default() += 1;
         }
@@ -187,11 +197,16 @@ pub fn check(export: &Export) -> Result<Report, Invalid> {
 
     let mut suggestions = Vec::new();
     for payment in &export.payments {
-        let candidates = suggest(payment, &customers, &word_customers, &phone_customers)?;
-        if !candidates.is_empty() {
+        let names = NameCounts {
+            words: &word_customers,
+            whole: &name_customers,
+        };
+        let (candidates, many_fit) = suggest(payment, &customers, &names, &phone_customers)?;
+        if !candidates.is_empty() || many_fit.is_some() {
             suggestions.push(Suggestion {
                 transaction_id: payment.id,
                 candidates,
+                many_fit,
             });
         }
     }
@@ -238,17 +253,23 @@ fn prepare(export: &Export) -> Result<Vec<Prepared<'_>>, Invalid> {
 struct Clue {
     weight: f64,
     reason: String,
-    /// The account, phone or name: without one of these, an amount alone never suggests anybody (hundreds of
-    /// customers pay 1,000).
+    /// The account, the full phone, or two or more of the customer's names: without one of these, an amount, a
+    /// partly hidden phone or one shared name never suggests anybody (hundreds of customers pay 1,000).
     identifies: bool,
+}
+
+/// How many customers have each name word, and each whole name (its words in order, as `whole_name`).
+struct NameCounts<'a> {
+    words: &'a HashMap<&'a str, usize>,
+    whole: &'a HashMap<String, usize>,
 }
 
 fn suggest(
     payment: &Payment,
     customers: &[Prepared],
-    word_customers: &HashMap<&str, usize>,
+    names: &NameCounts,
     phone_customers: &HashMap<&str, usize>,
-) -> Result<Vec<Candidate>, Invalid> {
+) -> Result<(Vec<Candidate>, Option<usize>), Invalid> {
     let amount = money(&payment.amount, payment.id)?;
     let typed = payment.account.as_deref().map(account_key).unwrap_or_default();
     let phone = match payment.payer_phone.as_deref() {
@@ -268,7 +289,7 @@ fn suggest(
         {
             clues.push(clue);
         }
-        if let Some(clue) = name_clue(&payer_words, &c.words, word_customers) {
+        if let Some(clue) = name_clue(&payer_words, &c.words, names) {
             clues.push(clue);
         }
         if !clues.iter().any(|clue| clue.identifies) {
@@ -279,7 +300,9 @@ fn suggest(
         }
         clues.sort_by(|a, b| b.weight.total_cmp(&a.weight));
         let score = 1.0 - clues.iter().map(|clue| 1.0 - clue.weight).product::<f64>();
-        if score < POSSIBLE {
+        // Below "likely", one clue is too thin: two at least (a name alone, or an account two keystrokes away
+        // alone, is not shown).
+        if score < POSSIBLE || (score < LIKELY && clues.len() < 2) {
             continue;
         }
         candidates.push(Candidate {
@@ -290,25 +313,70 @@ fn suggest(
         });
     }
     candidates.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.customer_id.cmp(&b.customer_id)));
-    // A confidence word must be true of the customer, not just of the clues: when another customer fits about as
-    // well, each is one step less sure (two "very likely" customers are each only "likely").
+    let Some(best) = candidates.first().map(|c| c.score) else {
+        return Ok((candidates, None));
+    };
+    // Many customers about as good as the best: naming three of them (by id) would hide the others.
+    let as_good = candidates.iter().filter(|c| close(best, c.score)).count();
+    if as_good > MOST_CANDIDATES {
+        return Ok((Vec::new(), Some(as_good)));
+    }
+    // A confidence word must be true of the customer, not just of its clues. "Very likely" only for the best, and
+    // only with a clear lead; any other is at most "likely". And when another customer fits about as well, each is
+    // one step less sure.
     let scores: Vec<f64> = candidates.iter().map(|c| c.score).collect();
     for (i, c) in candidates.iter_mut().enumerate() {
-        if scores
-            .iter()
-            .enumerate()
-            .any(|(j, s)| j != i && (s - c.score).abs() <= ABOUT_AS_WELL)
-        {
+        let rival = scores.iter().enumerate().any(|(j, s)| j != i && close(*s, c.score));
+        let led = i == 0
+            && scores
+                .get(1)
+                .is_none_or(|next| hundredths(c.score) - hundredths(*next) >= hundredths(CLEAR_LEAD));
+        let capped = c.confidence == "very likely" && !led;
+        if rival {
+            // One step below what the score alone says (two "very likely" customers are each "likely").
             c.confidence = match c.confidence {
                 "very likely" => "likely",
                 _ => "possible",
             };
             c.reasons
                 .push("Another customer fits this payment about as well: check which one before assigning.".into());
+        } else if capped {
+            c.confidence = "likely";
+            c.reasons.push(if i == 0 {
+                "Another customer also fits this payment well: check which one before assigning.".into()
+            } else {
+                "Another customer fits this payment better: check which one before assigning.".into()
+            });
         }
     }
-    candidates.truncate(MOST_CANDIDATES);
-    Ok(candidates)
+    // Never three of a tie picked by id: when the first one left out fits about as well as the last shown, the
+    // ones like it are left out too (the best is never among them: more than three like it was handled above).
+    let fitting = candidates.len();
+    if let Some(cut) = candidates.get(MOST_CANDIDATES).map(|c| c.score) {
+        candidates.truncate(MOST_CANDIDATES);
+        candidates.retain(|c| !close(c.score, cut));
+    }
+    let others = fitting - candidates.len();
+    if let Some(best) = candidates.first_mut()
+        && others > 0
+    {
+        best.reasons.push(if others == 1 {
+            "1 other customer fits this payment less well and is not shown.".into()
+        } else {
+            format!("{others} other customers fit this payment less well and are not shown.")
+        });
+    }
+    Ok((candidates, None))
+}
+
+/// Scores (already rounded to hundredths) compared in whole hundredths, so 0.87 and 0.82 are 5 apart, not 5.000…1.
+fn hundredths(score: f64) -> i64 {
+    (score * 100.0).round() as i64
+}
+
+/// Another customer fits about as well: within `ABOUT_AS_WELL`.
+fn close(a: f64, b: f64) -> bool {
+    (hundredths(a) - hundredths(b)).abs() <= hundredths(ABOUT_AS_WELL)
 }
 
 fn confidence(score: f64) -> &'static str {
@@ -426,55 +494,72 @@ fn phone_clue(payer: &PayerPhone, phones: &[String], phone_customers: &HashMap<&
     }
 }
 
-fn name_clue(payer: &[String], customer: &[String], word_customers: &HashMap<&str, usize>) -> Option<Clue> {
+fn name_clue(payer: &[String], customer: &[String], names: &NameCounts) -> Option<Clue> {
     if payer.is_empty() || customer.is_empty() {
         return None;
     }
     let (found, slips) = matched_words(customer, payer);
     let of = customer.len();
     let spelt = if slips > 0 { ", allowing for a spelling slip" } else { "" };
-    let (weight, reason) = if found >= 2 && found == of {
-        (
-            WEIGHT_NAME_ALL,
-            format!("The payer's name has all of this customer's names in it{spelt}."),
-        )
-    } else if found >= 3 {
-        (
-            WEIGHT_NAME_ALL,
-            format!("The payer's name has {found} of this customer's {of} names in it{spelt}."),
-        )
-    } else if found == 2 {
-        (
-            WEIGHT_NAME_SOME,
-            format!("The payer's name has 2 of this customer's {of} names in it{spelt}."),
-        )
-    } else if found == 1 {
-        // Which word matched: the rarest of the customer's words the payer has.
-        let rarest = customer
-            .iter()
-            .filter(|w| payer.iter().any(|p| same_word(w, p)))
-            .map(|w| word_customers.get(w.as_str()).copied().unwrap_or(1))
-            .min()?;
-        if rarest > RARE_NAME_CUSTOMERS {
-            return None;
-        }
-        let few = if rarest == 1 {
-            "no other customer has".to_owned()
+    if found >= 2 && (found == of || found >= 3) {
+        let has = if found == of {
+            format!("all of this customer's names in it{spelt}")
         } else {
-            format!("only {rarest} customers have")
+            format!("{found} of this customer's {of} names in it{spelt}")
         };
-        (
-            WEIGHT_NAME_RARE,
-            format!("The payer's name shares one name with this customer, a name {few}."),
-        )
-    } else {
+        // A common name says little, as for one name in common: 20 customers called John Kamau.
+        let sharing = names.whole.get(&whole_name(customer)).copied().unwrap_or(1);
+        return Some(if sharing > RARE_NAME_CUSTOMERS {
+            Clue {
+                weight: WEIGHT_NAME_RARE,
+                reason: format!("The payer's name has {has}, but {sharing} customers have this name."),
+                identifies: true,
+            }
+        } else {
+            Clue {
+                weight: WEIGHT_NAME_ALL,
+                reason: format!("The payer's name has {has}."),
+                identifies: true,
+            }
+        });
+    }
+    if found == 2 {
+        return Some(Clue {
+            weight: WEIGHT_NAME_SOME,
+            reason: format!("The payer's name has 2 of this customer's {of} names in it{spelt}."),
+            identifies: true,
+        });
+    }
+    if found != 1 {
         return None;
+    }
+    // Which word matched: the rarest of the customer's words the payer has.
+    let rarest = customer
+        .iter()
+        .filter(|w| payer.iter().any(|p| same_word(w, p)))
+        .map(|w| names.words.get(w.as_str()).copied().unwrap_or(1))
+        .min()?;
+    if rarest > RARE_NAME_CUSTOMERS {
+        return None;
+    }
+    let few = if rarest == 1 {
+        "no other customer has".to_owned()
+    } else {
+        format!("only {rarest} customers have")
     };
+    // One name in common only supports another clue: Mercy Chebet paying is not Ann Chebet on that alone.
     Some(Clue {
-        weight,
-        reason,
-        identifies: true,
+        weight: WEIGHT_NAME_RARE,
+        reason: format!("The payer's name shares one name with this customer, a name {few}."),
+        identifies: false,
     })
+}
+
+/// A name's words in order of the alphabet, so "Kamau John" and "John Kamau" are one name.
+fn whole_name(words: &[String]) -> String {
+    let mut sorted: Vec<&str> = words.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    sorted.join(" ")
 }
 
 fn amount_clue(amount: i64, c: &Prepared) -> Option<Clue> {
@@ -801,12 +886,25 @@ mod tests {
     }
 
     #[test]
-    fn two_keystrokes_away_is_only_possible() {
+    fn two_keystrokes_away_alone_is_too_thin_but_possible_with_the_amount_owed() {
         let report = run(
             vec![customer(1, "12345", "A B", None)],
             vec![payment(Some("12399"), None, None, "1.00")],
         );
+        assert!(report.suggestions.is_empty());
+        let mut c = customer(1, "12345", "A B", None);
+        c.owed = Some("1.00".into());
+        let report = run(vec![c], vec![payment(Some("12399"), None, None, "1.00")]);
         assert_eq!(candidates(&report), vec![(1, "possible")]);
+    }
+
+    #[test]
+    fn a_full_name_alone_is_too_thin() {
+        let report = run(
+            vec![customer(1, "12345", "Jane Mwangi", None)],
+            vec![payment(None, Some("JANE MWANGI"), None, "1.00")],
+        );
+        assert!(report.suggestions.is_empty());
     }
 
     #[test]
@@ -916,9 +1014,174 @@ mod tests {
 
     #[test]
     fn at_most_three_customers_most_likely_first() {
+        // One digit off for each; what they owe or usually pay sets them apart.
+        let customers = (1..=5)
+            .map(|i| {
+                let mut c = customer(i, &format!("1234{i}"), "A B", None);
+                c.owed = (i <= 2).then(|| "1.00".into());
+                c.recent_payments = if i == 3 { vec!["1.00".into(), "1.00".into()] } else { vec![] };
+                c
+            })
+            .collect();
+        let report = run(customers, vec![payment(Some("12340"), None, None, "1.00")]);
+        let found: Vec<u64> = report.suggestions[0].candidates.iter().map(|c| c.customer_id).collect();
+        assert_eq!(found, vec![1, 2, 3]);
+        assert_eq!(report.suggestions[0].many_fit, None);
+    }
+
+    /// The confidences for the one payment, as (customer, word).
+    fn words(report: &Report) -> Vec<(u64, &'static str)> {
+        candidates(report)
+    }
+
+    #[test]
+    fn a_neighbour_paying_is_not_very_likely_for_either_customer() {
+        // Reviewer's c1: the account typed is customer 1's number exactly; the phone and name are customer 2's.
+        let customers = vec![
+            customer(1, "12345", "Grace Wanjiku", Some("711111111")),
+            customer(2, "55555", "Peter Otieno Ouma", Some("722222222")),
+        ];
+        let report = run(
+            customers,
+            vec![payment(Some("12345"), Some("PETER OTIENO OUMA"), Some("722222222"), "1000.00")],
+        );
+        assert_eq!(words(&report), vec![(1, "likely"), (2, "likely")]);
+        assert_eq!(
+            report.suggestions[0].candidates[0].reasons.last().unwrap(),
+            "Another customer also fits this payment well: check which one before assigning."
+        );
+    }
+
+    #[test]
+    fn two_john_kamaus_and_a_shared_family_phone_give_no_very_likely() {
+        // Reviewer's c2: the family phone is on customers 1 and 3; 1 and 2 are both John Kamau owing KES 1,000.
+        let mut a = customer(1, "40712", "John Kamau", Some("733333333"));
+        let mut b = customer(2, "40721", "John Kamau", Some("744444444"));
+        let c = customer(3, "40713", "John Kamau Njoroge", Some("733333333"));
+        a.owed = Some("1000.00".into());
+        b.owed = Some("1000.00".into());
+        let report = run(
+            vec![a, b, c],
+            vec![payment(Some("40712"), Some("JOHN KAMAU"), Some("733333333"), "1000.00")],
+        );
+        assert_eq!(words(&report), vec![(1, "likely"), (3, "likely"), (2, "likely")]);
+    }
+
+    #[test]
+    fn only_the_best_with_a_clear_lead_is_very_likely() {
+        let mut best = customer(1, "12345", "Jane Mwangi", None);
+        best.owed = Some("500.00".into());
+        let report = run(
+            vec![best, customer(2, "12355", "Peter Otieno", None)],
+            vec![payment(Some("12354"), Some("JANE MWANGI"), None, "500.00")],
+        );
+        // 0.82 against 0.55: a lead of 0.27.
+        assert_eq!(words(&report), vec![(1, "very likely"), (2, "likely")]);
+    }
+
+    #[test]
+    fn twenty_john_kamaus_paying_their_usual_amount_suggest_nobody() {
+        // Reviewer's c3: the full name is weighed by how many customers have it, and the 20 fit equally.
+        let customers = (1..=20)
+            .map(|i| {
+                let mut c = customer(i, &format!("{}", 30000 + 7 * i), "John Kamau", Some(&format!("7000000{i:02}")));
+                c.recent_payments = vec!["1000.00".into(), "1000.00".into()];
+                c
+            })
+            .collect();
+        let report = run(customers, vec![payment(None, Some("JOHN KAMAU"), None, "1000.00")]);
+        assert!(report.suggestions[0].candidates.is_empty());
+        assert_eq!(report.suggestions[0].many_fit, Some(20));
+    }
+
+    #[test]
+    fn one_shared_name_a_hidden_phone_and_the_amount_suggest_nobody() {
+        // Reviewer's c5: Mercy Chebet paying is not Ann Chebet on a surname, a few phone digits and an amount.
+        let mut ann = customer(1, "12345", "Ann Chebet", Some("712345678"));
+        ann.owed = Some("500.00".into());
+        let report = run(
+            vec![ann, customer(2, "22345", "Ann Wambui", Some("700000000"))],
+            vec![payment(Some("98765"), Some("MERCY CHEBET"), Some("71*78"), "500.00")],
+        );
+        assert!(report.suggestions.is_empty());
+    }
+
+    #[test]
+    fn never_more_than_one_very_likely_and_only_first() {
+        // Many payments against customers sharing numbers one slip apart, phones and names, in every mix.
+        let names = [
+            "Jane Mwangi",
+            "Jane Wanjiru Mwangi",
+            "John Kamau",
+            "John Kamau Njoroge",
+            "Peter Otieno",
+        ];
+        let customers: Vec<Customer> = (0..30u64)
+            .map(|i| {
+                let mut c = customer(
+                    i + 1,
+                    &format!("{}", 12340 + i),
+                    names[(i % 5) as usize],
+                    Some(&format!("71100000{}", i % 3)),
+                );
+                c.owed = (i % 4 == 0).then(|| "500.00".into());
+                c.recent_payments = vec!["500.00".into(); (i % 3) as usize];
+                c
+            })
+            .collect();
+        let mut payments = Vec::new();
+        let mut id = 0;
+        for account in ["12345", "12354", "12399", "99999", "1234"] {
+            for name in [None, Some("JANE MWANGI"), Some("JOHN KAMAU NJOROGE")] {
+                for phone in [None, Some("711000001"), Some("7*1")] {
+                    id += 1;
+                    payments.push(Payment {
+                        id,
+                        account: Some(account.into()),
+                        payer_name: name.map(Into::into),
+                        payer_phone: phone.map(Into::into),
+                        amount: "500.00".into(),
+                    });
+                }
+            }
+        }
+        let report = run(customers, payments);
+        for s in &report.suggestions {
+            for (i, c) in s.candidates.iter().enumerate() {
+                assert!(
+                    c.confidence != "very likely" || i == 0,
+                    "payment {}: {:?}",
+                    s.transaction_id,
+                    s.candidates
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_tie_is_never_cut_by_id() {
+        // The reviewer's c6: four numbers one digit from the account typed; one customer owes the amount paid.
+        let customers = (1..=4)
+            .map(|i| {
+                let mut c = customer(i, &format!("1023{}", i + 3), "A B", None);
+                c.owed = (i == 3).then(|| "800.00".into());
+                c
+            })
+            .collect();
+        let report = run(customers, vec![payment(Some("10238"), None, None, "800.00")]);
+        assert_eq!(candidates(&report), vec![(3, "likely")]);
+        assert_eq!(
+            report.suggestions[0].candidates[0].reasons.last().unwrap(),
+            "3 other customers fit this payment less well and are not shown."
+        );
+    }
+
+    #[test]
+    fn more_than_three_about_as_good_suggests_nobody_and_says_how_many() {
         let customers = (1..=5).map(|i| customer(i, &format!("1234{i}"), "A B", None)).collect();
         let report = run(customers, vec![payment(Some("12340"), None, None, "1.00")]);
-        assert_eq!(report.suggestions[0].candidates.len(), 3);
+        assert!(report.suggestions[0].candidates.is_empty());
+        assert_eq!(report.suggestions[0].many_fit, Some(5));
     }
 
     #[test]

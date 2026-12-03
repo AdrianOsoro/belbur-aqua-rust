@@ -56,3 +56,16 @@ fn a_suggestion_exits_1_with_the_json_the_app_reads() {
     assert_eq!(candidate["confidence"], "very likely");
     assert_eq!(candidate["reasons"].as_array().unwrap().len(), 3);
 }
+
+#[test]
+fn text_mode_says_one_payment_not_one_payments() {
+    let export = r#"{"format": 1,
+        "customers": [{"id": 7, "numbers": ["12345"], "name": "Jane Mwangi", "phones": ["712345678"]}],
+        "payments": [{"id": 3, "account": "12354", "payer_name": "JANE MWANGI", "payer_phone": null, "amount": "1500.00"}]}"#;
+    let (code, stdout, _) = run(&["-"], export);
+    assert_eq!(code, Some(1));
+    assert!(
+        stdout.starts_with("1 payment and 1 customer compared: 1 payment with likely customers, 0 likely duplicate pairs."),
+        "{stdout}"
+    );
+}
