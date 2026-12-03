@@ -33,3 +33,10 @@ jobs:
           cargo clippy -p belbur-rules --target wasm32-unknown-unknown --locked -- -D warnings
           cargo build -p belbur-rules --release --target wasm32-unknown-unknown --locked
           node --test crates/belbur-rules/js/belbur-rules.test.mjs
+      # receipt-verify checks the QR codes on receipts in the browser (the app's public verify page): lint it for
+      # WebAssembly, build it, and run the built module through the loader that page uses.
+      - name: Build and test the receipt checker as WebAssembly
+        run: |
+          cargo clippy -p receipt-verify --target wasm32-unknown-unknown --locked -- -D warnings
+          cargo build -p receipt-verify --release --target wasm32-unknown-unknown --locked
+          node --test crates/receipt-verify/js/receipt-verify.test.mjs
