@@ -85,11 +85,37 @@ pub struct Change {
 #[derive(Debug, PartialEq)]
 pub struct Invalid(pub String);
 
-pub fn simulate(request: &Request) -> Result<Outcome, Invalid> {
+/// A tariff as typed (bands, fee, mode, minimum, levies), parsed into whole units: shared by the simulator and
+/// the bill quote (`crate::quote`), so both read a tariff the same way.
+pub(crate) struct ParsedTariff {
+    pub bands: Vec<(i128, Option<i128>, i128)>,
+    pub fee: i128,
+    pub minimum: Option<i128>,
+    pub levies: Vec<(String, i128)>,
+}
+
+impl ParsedTariff {
+    pub fn rules(&self, mode: bill::BandMode) -> bill::Tariff<'_> {
+        bill::Tariff {
+            brackets: &self.bands,
+            standing_fee: self.fee,
+            mode,
+            minimum_charge: self.minimum,
+            levies: &self.levies,
+        }
+    }
+}
+
+pub(crate) fn parse_tariff(
+    brackets: &[Band],
+    standing_fee: &str,
+    band_mode: bill::BandMode,
+    minimum_charge: Option<&str>,
+    proposed_levies: &[ProposedLevy],
+) -> Result<ParsedTariff, Invalid> {
     let money = |text: &str, what: &str| fixed::parse(text, MONEY).ok_or_else(|| Invalid(format!("{what} {text:?} is not an amount")));
     let reading = |text: &str, what: &str| fixed::parse(text, READING).ok_or_else(|| Invalid(format!("{what} {text:?} is not a reading")));
-    let mut bands = request
-        .brackets
+    let mut bands = brackets
         .iter()
         .map(|b| {
             Ok((
@@ -104,16 +130,16 @@ pub fn simulate(request: &Request) -> Result<Outcome, Invalid> {
         })
         .collect::<Result<Vec<_>, Invalid>>()?;
     bands.sort_by_key(|(min, _, _)| *min);
-    let fee = money(&request.standing_fee, "standing fee")?;
-    let minimum = match &request.minimum_charge {
+    let fee = money(standing_fee, "standing fee")?;
+    let minimum = match minimum_charge {
         Some(text) if !text.trim().is_empty() => Some(money(text, "minimum charge")?),
         _ => None,
     };
-    if request.band_mode == bill::BandMode::Stepped && bands.first().is_none_or(|(min, _, _)| *min != 0) {
+    if band_mode == bill::BandMode::Stepped && bands.first().is_none_or(|(min, _, _)| *min != 0) {
         return Err(Invalid("A step-by-step tariff's first band must start at 0 m³.".into()));
     }
     let mut levies = Vec::new();
-    for levy in &request.levies {
+    for levy in proposed_levies {
         let percent = fixed::parse(levy.percent.trim(), 4)
             .filter(|p| *p > 0 && *p <= 1_000_000)
             .ok_or_else(|| {
@@ -124,13 +150,25 @@ pub fn simulate(request: &Request) -> Result<Outcome, Invalid> {
             })?;
         levies.push((levy.name.clone(), percent));
     }
-    let tariff = bill::Tariff {
-        brackets: &bands,
-        standing_fee: fee,
-        mode: request.band_mode,
-        minimum_charge: minimum,
-        levies: &levies,
-    };
+    Ok(ParsedTariff {
+        bands,
+        fee,
+        minimum,
+        levies,
+    })
+}
+
+pub fn simulate(request: &Request) -> Result<Outcome, Invalid> {
+    let money = |text: &str, what: &str| fixed::parse(text, MONEY).ok_or_else(|| Invalid(format!("{what} {text:?} is not an amount")));
+    let reading = |text: &str, what: &str| fixed::parse(text, READING).ok_or_else(|| Invalid(format!("{what} {text:?} is not a reading")));
+    let parsed = parse_tariff(
+        &request.brackets,
+        &request.standing_fee,
+        request.band_mode,
+        request.minimum_charge.as_deref(),
+        &request.levies,
+    )?;
+    let tariff = parsed.rules(request.band_mode);
 
     let (mut charged_total, mut proposed_total) = (0i128, 0i128);
     let (mut more, mut less, mut same, mut uncovered) = (0, 0, 0, 0);

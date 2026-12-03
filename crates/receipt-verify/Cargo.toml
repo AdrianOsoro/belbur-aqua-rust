@@ -1,0 +1,17 @@
+[package]
+name = "receipt-verify"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Checks the signed QR code on a Belbur Aqua payment receipt: in the browser (WebAssembly) and on the command line."
+
+[lib]
+# rlib for the command-line tool and the tests; cdylib for the .wasm the app's public verify page loads.
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+# Verification only (no signing, no randomness): pure Rust, so it builds for WebAssembly and static musl alike.
+ed25519-dalek = { version = "2", default-features = false }
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
