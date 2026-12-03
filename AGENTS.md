@@ -25,7 +25,9 @@ Rust tools for the Laravel app **belbur-aqua** (water billing, Kenya). The app a
 - **Exit codes:** 0 nothing to report, 1 something found (not a failure), 2 bad input or usage, with a usage line on
   stderr. The app's installer smoke-tests a binary by running it with no arguments and expecting 1 or 2 with usage.
 - **No database, no network.** Tools read what the app exports and print a report; the app stores it.
-- **No personal data** in exports or reports: connection and meter numbers, never names or phone numbers.
+- **No personal data** in exports or reports: connection and meter numbers, never names or phone numbers. The one
+  exception is `fuzzy-match`, whose job is comparing names and phones: its export carries only what that needs and
+  its report names customers by id only (see its README).
 
 ## How code is written here
 - **Money and readings are exact:** integers (cents; readings in ten-thousandths of a m³), never floats. Floats are
