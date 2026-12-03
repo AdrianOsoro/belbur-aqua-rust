@@ -16,6 +16,7 @@ Laravel repo so Rust work can move freely without any risk to the live system.
 | [`bill-checker`](crates/bill-checker) | Works every bill out again from readings and tariffs and lists any that differ | Checks `BillingService::calculateForTariff()` (replaces nothing) |
 | [`fuzzy-match`](crates/fuzzy-match) | Likely customers for M-Pesa payments nobody could match, and customer records that are probably one person, with the reasons. Compares names and phones (see its README) | Adds to the M-Pesa page and the data health page (replaces nothing) |
 | [`bill-review`](crates/bill-review) | Ranks a month's bills by the money at stake if they are wrong, with the reasons (far from the customer's own usual or its zone, estimates in a row, a jump in the total, a large first bill), so the riskiest are checked before their texts go out | Adds to the billing run and Bill texts to approve (replaces nothing) |
+| [`receipt-verify`](crates/receipt-verify) | Checks the signed QR code on a payment receipt: in the browser on the app's public verify page (WebAssembly, offline) and on the command line, so an edited receipt shows as not genuine | Adds a check (replaces nothing; the app signs) |
 
 ## How this repo and the app fit together
 
