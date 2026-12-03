@@ -8,6 +8,7 @@
 //! - [`fixed`] holds exact decimals as whole units (readings in ten-thousandths, money in cents).
 //! - [`bill`] holds `BillingService::calculateForTariff()`.
 //! - [`consumption`] holds `ConsumptionCheck` (the high-use question) and the phone's checks on a typed reading.
+//! - [`swap`] finds two neighbouring digits swapped (1425 for 1245): the phone's suggestion and the nightly scan's.
 //! - [`simulate`] tries a proposed tariff on past bills (the Tariffs page's "Try a change").
 //! - [`php`] holds the PHP number behaviours the messages depend on.
 
@@ -16,6 +17,7 @@ pub mod consumption;
 pub mod fixed;
 pub mod php;
 pub mod simulate;
+pub mod swap;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm;

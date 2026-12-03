@@ -360,7 +360,8 @@ fn swapped_digits(bills: &[Read]) -> Option<(usize, i64, f64)> {
             continue;
         }
         let usual = median(&earlier);
-        let normal = |used: f64| used >= 0.0 && (used - usual).abs() <= (0.6 * usual).max(3.0);
+        // (The same "usual" as the phone's suggestion: belbur_rules::swap.)
+        let normal = |used: f64| belbur_rules::swap::usual(used, usual);
         let next = bills.get(at + 1).filter(|b| !b.estimated);
         let now_normal = normal(bill.use_per_month()) && next.is_none_or(|n| normal(n.use_per_month()));
         // A slip of the thumb is one odd month: the month before it must be ordinary (a meter whose use has
@@ -374,7 +375,7 @@ fn swapped_digits(bills: &[Read]) -> Option<(usize, i64, f64)> {
             continue;
         }
         // Every figure two neighbouring digits apart; the one that makes this month and the next both usual.
-        let fits: Vec<i64> = neighbour_swaps(bill.reading)
+        let fits: Vec<i64> = belbur_rules::swap::neighbour_swaps(bill.reading)
             .into_iter()
             .filter(|&v| v >= bill.previous)
             .filter(|&v| normal(per_month(v - bill.previous, bill.months)))
@@ -385,23 +386,6 @@ fn swapped_digits(bills: &[Read]) -> Option<(usize, i64, f64)> {
         }
     }
     None
-}
-
-/// The reading with each pair of neighbouring digits of its whole part swapped (never giving it a leading 0).
-fn neighbour_swaps(reading: i64) -> Vec<i64> {
-    let (whole, fraction) = (reading / 10_000, reading % 10_000);
-    let digits: Vec<u8> = whole.to_string().into_bytes();
-    let mut swaps = Vec::new();
-    for i in 0..digits.len().saturating_sub(1) {
-        if digits[i] == digits[i + 1] || (i == 0 && digits[1] == b'0') {
-            continue;
-        }
-        let mut swapped = digits.clone();
-        swapped.swap(i, i + 1);
-        let value: i64 = std::str::from_utf8(&swapped).expect("digits").parse().expect("digits");
-        swaps.push(value * 10_000 + fraction);
-    }
-    swaps
 }
 
 /// (the first month of the drop, usual use before, usual use since) when the last three actual bills all sit
@@ -498,6 +482,7 @@ fn month(period: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use belbur_rules::swap::neighbour_swaps;
 
     /// A meter's bills from monthly readings, starting January 2026.
     fn meter(readings: &[(&str, bool)]) -> Installation {

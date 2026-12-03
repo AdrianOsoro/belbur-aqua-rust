@@ -66,28 +66,37 @@ pub struct ReadingCheck {
     /// It can, once "I have checked the reading" is ticked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub high_use: Option<String>,
+    /// Probably two neighbouring digits swapped: the reading meant, offered to the agent (`swap::likely_swap`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub likely_swap: Option<crate::swap::LikelySwap>,
 }
 
-/// The phone's checks: a plain number with at most four decimals, not below the previous reading, and the
-/// high-use question.
+/// The phone's checks: a plain number with at most four decimals, not below the previous reading, the high-use
+/// question, and (as a suggestion only) the reading meant when two neighbouring digits look swapped.
 pub fn check_reading(reading: &str, previous: &str, usual_use: Option<&str>, months: u32) -> ReadingCheck {
     let text = reading.trim();
-    let error = |message: String| ReadingCheck {
-        error: Some(message),
-        high_use: None,
-    };
     if !is_plain_reading(text) {
-        return error("Type the reading as a number, with at most four decimals.".into());
+        return ReadingCheck {
+            error: Some("Type the reading as a number, with at most four decimals.".into()),
+            high_use: None,
+            likely_swap: None,
+        };
     }
+    let likely_swap = crate::swap::likely_swap(text, previous, usual_use, months);
     if php_float(text).unwrap_or(0.0) < php_float(previous).unwrap_or(0.0) {
-        return error(format!(
-            "That is lower than the previous reading ({}). Check the dial.",
-            short(previous)
-        ));
+        return ReadingCheck {
+            error: Some(format!(
+                "That is lower than the previous reading ({}). Check the dial.",
+                short(previous)
+            )),
+            high_use: None,
+            likely_swap,
+        };
     }
     ReadingCheck {
         error: None,
         high_use: too_high(text, previous, usual_use, months, "save again"),
+        likely_swap,
     }
 }
 
@@ -176,7 +185,8 @@ mod tests {
             check("28.5"),
             ReadingCheck {
                 error: None,
-                high_use: None
+                high_use: None,
+                likely_swap: None
             }
         );
         assert!(check("80").high_use.is_some());

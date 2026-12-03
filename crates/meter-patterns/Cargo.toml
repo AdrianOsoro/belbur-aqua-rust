@@ -6,5 +6,7 @@ publish.workspace = true
 description = "Finds what a single month's check cannot see in a meter's history: swapped digits, drops (its own or against its zone), steady climbs, guessed readings."
 
 [dependencies]
+# The swapped-digit rule, shared with the phone (belbur_rules::swap).
+belbur-rules = { path = "../belbur-rules" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
