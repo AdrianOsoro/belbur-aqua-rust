@@ -85,7 +85,8 @@ const SWAP_MIN: usize = 2;
 const SWAP_EACH: f64 = 5.0;
 const SWAP_MAX: f64 = 15.0;
 
-/// Jobs on the connection while this meter has been on it. (Meter fault jobs count under "reported faulty".)
+/// Jobs on the connection while this meter has been on it: meter checks staff raised and billing queries. (Meter fault
+/// jobs count under "reported faulty"; the app's automatic re-reads are not counted.)
 const CHECK_JOB: f64 = 6.0;
 const QUERY_JOB: f64 = 4.0;
 const JOBS_MAX: f64 = 15.0;
@@ -154,6 +155,9 @@ pub struct Job {
     #[serde(rename = "type")]
     pub kind: String,
     pub status: String,
+    /// Raised by the app (a re-read for a held bill text, a walk-list fault report), not by staff.
+    #[serde(default)]
+    pub automatic: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -346,18 +350,25 @@ fn reported_faulty(installation: &Installation, bills: &[Read]) -> Option<(f64, 
         .iter()
         .filter(|j| j.kind == "METER_FAULT" && j.status != "CANCELLED")
         .collect();
-    let months: BTreeSet<&str> = reports
-        .iter()
-        .filter_map(|m| m.period.get(..7))
-        .chain(fault_jobs.iter().filter_map(|j| j.opened.get(..7)))
-        .collect();
-    let latest = months.last()?;
+    // One report a month. A fault job raised in the month of a walk-list report, or the month after it (a round is
+    // often walked early the next month), is that same report, not a second one.
+    let reported: BTreeSet<i64> = reports.iter().filter_map(|m| month_index(&m.period)).collect();
+    let mut months = reported.clone();
+    for job in &fault_jobs {
+        if let Some(m) = month_index(&job.opened)
+            && !reported.contains(&m)
+            && !reported.contains(&(m - 1))
+        {
+            months.insert(m);
+        }
+    }
+    let latest = *months.last()?;
     let open_job = fault_jobs.iter().any(|j| matches!(j.status.as_str(), "OPEN" | "IN_PROGRESS"));
     // Read since the last report (an actual reading in a later month) with no fault job open: repaired, or the
     // report was a mistake.
     let read_since = bills
         .iter()
-        .rfind(|b| !b.estimated && b.period.get(..7).is_some_and(|m| m > *latest));
+        .rfind(|b| !b.estimated && month_index(b.period).is_some_and(|m| m > latest));
     let resolved = !open_job && read_since.is_some();
     let more = (months.len() - 1) as f64;
     let points = if resolved {
@@ -595,7 +606,10 @@ fn swap_questions(prompts: &[SwapPrompt]) -> Option<(f64, String)> {
 
 fn jobs(jobs: &[Job]) -> Option<(f64, String)> {
     let of = |kind: &str| -> Vec<&Job> { jobs.iter().filter(|j| j.kind == kind && j.status != "CANCELLED").collect() };
-    let (checks, queries) = (of("METER_CHECK"), of("BILLING_QUERY"));
+    // Only meter checks staff asked for: the app's own re-reads follow one held bill text (a missing photo among the
+    // reasons), and what they found is in the readings.
+    let checks: Vec<&Job> = of("METER_CHECK").into_iter().filter(|j| !j.automatic).collect();
+    let queries = of("BILLING_QUERY");
     if checks.is_empty() && queries.is_empty() {
         return None;
     }
@@ -715,6 +729,11 @@ fn status_word(status: &str) -> &'static str {
         "DONE" => "done",
         _ => "closed",
     }
+}
+
+/// "2026-11-03" → months since year 0, for comparing months.
+fn month_index(date: &str) -> Option<i64> {
+    Some(date.get(..4)?.parse::<i64>().ok()? * 12 + date.get(5..7)?.parse::<i64>().ok()? - 1)
 }
 
 /// Days since 1970-01-01 for "YYYY-MM-DD" (the proleptic Gregorian calendar), or None if it is not a date.
@@ -912,10 +931,26 @@ mod tests {
             opened: "2026-10-28".into(),
             kind: "METER_FAULT".into(),
             status: "OPEN".into(),
+            automatic: true,
         });
         let a = one(m);
         // The walk-list report and the job it raised are the same month: one report, 50 points.
         assert_eq!((a.score, a.band), (50, "replace_first"));
+        // November's round reported early in December, and the job raised then: still one report (found by the app's
+        // test: it counted 60).
+        let mut m = meter(1, &[10, 11, 9]);
+        m.missed.push(Missed {
+            period: "2026-11-01".into(),
+            reason: "METER_BROKEN".into(),
+        });
+        m.jobs.push(Job {
+            number: "JOB-00013".into(),
+            opened: "2026-12-03".into(),
+            kind: "METER_FAULT".into(),
+            status: "OPEN".into(),
+            automatic: true,
+        });
+        assert_eq!(one(m).score, 50);
         assert_eq!(
             a.reasons[0].detail,
             "Reported broken or stopped on the walk list in October 2026; meter fault job JOB-00012 (open, raised 28 October 2026)."
@@ -924,24 +959,25 @@ mod tests {
 
     #[test]
     fn a_fault_read_normally_since_with_no_job_open_counts_for_less() {
-        let mut m = meter(1, &[10, 11, 9, 10]);
+        let mut m = meter(1, &[10, 11, 9, 10, 10]);
         m.missed.push(Missed {
             period: "2026-08-01".into(),
             reason: "METER_BROKEN".into(),
         });
         m.jobs.push(Job {
             number: "JOB-00003".into(),
-            opened: "2026-09-02".into(),
+            opened: "2026-10-02".into(),
             kind: "METER_FAULT".into(),
             status: "DONE".into(),
+            automatic: false,
         });
         let a = one(m);
-        // Two months with a report (August, September), read in October: 25 + 5.
+        // Two months with a report (August's walk list, a job in October), read since: 25 + 5.
         assert_eq!(a.score, 30);
         assert!(
             a.reasons[0]
                 .detail
-                .ends_with("It has been read since (October 2026), so it may have been repaired."),
+                .ends_with("It has been read since (November 2026), so it may have been repaired."),
             "{}",
             a.reasons[0].detail
         );
@@ -952,6 +988,7 @@ mod tests {
             opened: "2026-09-02".into(),
             kind: "METER_FAULT".into(),
             status: "CANCELLED".into(),
+            automatic: false,
         });
         assert_eq!(one(m).score, 0);
     }
@@ -1108,6 +1145,7 @@ mod tests {
             opened: "2026-10-01".into(),
             kind: kind.into(),
             status: status.into(),
+            automatic: false,
         };
         let mut m = meter(1, &[10, 11]);
         m.jobs = vec![
@@ -1115,6 +1153,11 @@ mod tests {
             job("JOB-00002", "BILLING_QUERY", "OPEN"),
             job("JOB-00003", "LEAK", "OPEN"),
             job("JOB-00004", "METER_CHECK", "CANCELLED"),
+            // The app's own re-read after a held bill text: not counted.
+            Job {
+                automatic: true,
+                ..job("JOB-00005", "METER_CHECK", "DONE")
+            },
         ];
         let a = one(m);
         assert_eq!(a.score, 10);
