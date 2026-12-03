@@ -73,6 +73,25 @@ pub unsafe extern "C" fn simulate_tariff(ptr: *const u8, len: usize) -> u64 {
     respond(answer)
 }
 
+/// What a bill would be: `quote::Request` → `quote::Quote`, or `{"error"}` (the office's bill calculator).
+///
+/// # Safety
+/// `ptr` must point at `len` bytes written into a buffer from `alloc(len)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quote_bill(ptr: *const u8, len: usize) -> u64 {
+    // SAFETY: the caller wrote `len` bytes at `ptr`.
+    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let answer = match serde_json::from_slice::<crate::quote::Request>(input) {
+        Ok(request) => match crate::quote::quote(&request) {
+            Ok(quote) => serde_json::to_vec(&quote),
+            Err(crate::simulate::Invalid(message)) => serde_json::to_vec(&serde_json::json!({ "error": message })),
+        },
+        Err(e) => serde_json::to_vec(&serde_json::json!({ "error": format!("bad request: {e}") })),
+    }
+    .expect("a quote always serialises");
+    respond(answer)
+}
+
 fn respond(bytes: Vec<u8>) -> u64 {
     let mut bytes = bytes.into_boxed_slice();
     let (ptr, len) = (bytes.as_mut_ptr(), bytes.len());
