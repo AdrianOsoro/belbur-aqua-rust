@@ -1,17 +1,24 @@
-use statement_reconciler::{Ledger, has_findings, reconcile};
+use statement_reconciler::{Ledger, has_findings, reconcile, reconcile_pair};
 use std::io::Read;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: statement-reconciler [--json] <statement.csv> <max-rows> <timezone> <ledger.json | ->";
+const USAGE: &str = "usage: statement-reconciler [--json] [--pair] <statement.csv> [second.csv] <max-rows> <timezone> <ledger.json | ->";
 
 fn run() -> Result<bool, String> {
-    let mut args: Vec<_> = std::env::args().skip(1).collect();
-    let json = args.first().is_some_and(|arg| arg == "--json");
-    if json {
-        args.remove(0);
+    let mut args = std::env::args().skip(1).peekable();
+    let (mut json, mut pair) = (false, false);
+    while let Some(flag) = args.next_if(|arg| arg.starts_with("--")) {
+        match flag.as_str() {
+            "--json" if !json => json = true,
+            "--pair" if !pair => pair = true,
+            _ => return Err(format!("Unknown or repeated option: {flag}.")),
+        }
     }
-    let [path, limit, zone, ledger] = args.as_slice() else {
-        return Err("Expected statement and ledger arguments.".into());
+    let args: Vec<_> = args.collect();
+    let (path, second, limit, zone, ledger) = match (pair, args.as_slice()) {
+        (false, [path, limit, zone, ledger]) => (path, None, limit, zone, ledger),
+        (true, [path, other, limit, zone, ledger]) => (path, Some(other), limit, zone, ledger),
+        _ => return Err("Expected statement and ledger arguments.".into()),
     };
     let limit = limit.parse().map_err(|_| "Invalid row limit.")?;
     let zone = zone.parse().map_err(|_| "Invalid timezone.")?;
@@ -22,11 +29,16 @@ fn run() -> Result<bool, String> {
         Box::new(std::fs::File::open(ledger).map_err(|_| "Could not read ledger.")?)
     };
     let envelope: serde_json::Value = serde_json::from_reader(input).map_err(|_| "Invalid ledger JSON.")?;
-    if envelope.get("format").and_then(|n| n.as_u64()) != Some(1) {
+    if envelope.get("format").and_then(|n| n.as_u64()) != Some(if second.is_some() { 2 } else { 1 }) {
         return Err("Unsupported ledger format.".into());
     }
     let ledger: Ledger = serde_json::from_value(envelope).map_err(|_| "Invalid ledger fields.")?;
-    let report = reconcile(&bytes, limit, zone, ledger)?;
+    let report = if let Some(second) = second {
+        let other = std::fs::read(second).map_err(|_| "The second file could not be opened.")?;
+        reconcile_pair([&bytes, &other], limit, zone, ledger)?
+    } else {
+        reconcile(&bytes, limit, zone, ledger)?
+    };
     if json {
         println!("{report}");
     } else {

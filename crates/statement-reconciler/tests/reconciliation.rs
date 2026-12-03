@@ -127,12 +127,13 @@ fn refuses_an_empty_statement() {
     assert_eq!(reconcile(header, 100, Nairobi, data).unwrap_err(), statement_reconciler::EMPTY);
 }
 
-fn cli(input: &Value) -> std::process::Output {
+const PORTAL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../statement-reader/tests/fixtures/portal-export.csv");
+
+fn cli_with(args: &[&str], input: &Value) -> std::process::Output {
     use std::io::Write;
     use std::process::{Command, Stdio};
-    let csv = concat!(env!("CARGO_MANIFEST_DIR"), "/../statement-reader/tests/fixtures/portal-export.csv");
     let mut child = Command::new(env!("CARGO_BIN_EXE_statement-reconciler"))
-        .args(["--json", csv, "10000", "Africa/Nairobi", "-"])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -140,6 +141,10 @@ fn cli(input: &Value) -> std::process::Output {
         .unwrap();
     child.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
     child.wait_with_output().unwrap()
+}
+
+fn cli(input: &Value) -> std::process::Output {
+    cli_with(&["--json", PORTAL, "10000", "Africa/Nairobi", "-"], input)
 }
 
 fn portal_ledger() -> Value {
@@ -178,4 +183,139 @@ fn cli_exits_two_for_an_unknown_format_before_reading_its_fields() {
     let out = cli(&json!({"format":2,"different_field":0}));
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).starts_with("Unsupported ledger format.\nusage:"));
+}
+
+#[test]
+fn a_second_statement_keeps_source_lines_and_never_selects_a_conflicting_amount() {
+    let first=b"Receipt,Date,Paid In,Details,Withdrawn\nQK00000001,02-11-2026 08:15:00,10.50,,\nQK00000002,02-11-2026 08:15:00,2.51,,\nQK00000003,02-11-2026 08:15:00,4.00,,\n";
+    let second=b"Receipt,Date,Paid In,Details,Withdrawn\nQK00000002,02-11-2026 08:15:00,2.50,,\nQK00000001,02-11-2026 08:15:00,10.50,,\nQK00000020,03-11-2026 08:15:00,,Reversal for QK00000003,-4.00\n";
+    let input=serde_json::from_value(json!({"format":2,"from":"2026-11-02","to":"2026-11-02",
+        "ranges":[["2026-11-02","2026-11-02"],["2026-11-02","2026-11-02"]],"codes":["QK00000001","QK00000002","QK00000003"],"payments":[],"ignored":[]})).unwrap();
+    let report = statement_reconciler::reconcile_pair([first, second], 100, Nairobi, input).unwrap();
+    assert_eq!(report["statement_total"], "14.50");
+    assert_eq!(report["statement_count"], 2);
+    assert_eq!(
+        report["overlaps"][0]["sources"],
+        json!([{"file":1,"row":2,"kind":"credit","amount":"10.50"},{"file":2,"row":3,"kind":"credit","amount":"10.50"}])
+    );
+    assert_eq!(report["review_receipts"][0]["different_amounts"], true);
+    assert_eq!(report["review_receipts"][1]["reversal"], true);
+    assert_eq!(report["not_recorded"].as_array().unwrap().len(), 1);
+}
+
+fn pair_report(first: &str, second: &str, ranges: Value, codes: Value) -> Result<Value, String> {
+    let header = "Receipt,Date,Paid In,Details,Withdrawn\n";
+    let first = format!("{header}{first}");
+    let second = format!("{header}{second}");
+    let ledger = serde_json::from_value(json!({"format":2,"from":"2026-11-02","to":"2026-11-02",
+        "ranges":ranges,"codes":codes,"payments":[],"ignored":[]}))
+    .unwrap();
+    statement_reconciler::reconcile_pair([first.as_bytes(), second.as_bytes()], 100, Nairobi, ledger)
+}
+
+#[test]
+fn conflicting_amounts_alone_have_no_chosen_total_or_missing_payment_finding() {
+    let a = "QK00000001,02-11-2026 08:15:00,0.01,,\n";
+    let b = "QK00000001,02-11-2026 08:15:00,0.02,,\n";
+    let range = json!([["2026-11-02", "2026-11-02"], ["2026-11-02", "2026-11-02"]]);
+    for files in [[a, b], [b, a]] {
+        let r = pair_report(files[0], files[1], range.clone(), json!(["QK00000001"])).unwrap();
+        assert_eq!(r["statement_total"], "0.00");
+        assert_eq!(r["statement_count"], 0);
+        assert_eq!(r["not_recorded"], json!([]));
+        assert!(has_findings(&r));
+        assert_eq!(r["review_receipts"][0]["sources"].as_array().unwrap().len(), 2);
+    }
+}
+
+#[test]
+fn accepts_a_reversal_only_second_file_without_extending_payment_coverage() {
+    let r = pair_report(
+        "QK00000001,02-11-2026 08:15:00,5.35,,\n",
+        "QK00000020,05-11-2026 10:00:00,,Reversal for QK00000001,-5.35\n",
+        json!([["2026-11-02", "2026-11-02"]]),
+        json!(["QK00000001"]),
+    )
+    .unwrap();
+    assert_eq!(r["statement_total"], "5.35");
+    assert_eq!(r["to"], "2026-11-02");
+    assert_eq!(r["not_recorded"], json!([]));
+    assert_eq!(r["review_receipts"][0]["sources"][1]["file"], 2);
+}
+
+#[test]
+fn missing_receipts_keep_the_original_file_and_record_even_when_record_numbers_coincide() {
+    let a = "QK00000001,02-11-2026 08:15:00,5.00,,\nQK00000002,02-11-2026 08:16:00,9.00,,\nQK00000003,02-11-2026 08:17:00,3.00,,\n";
+    let b = "QK00000001,02-11-2026 08:15:00,5.00,,\nQK00000004,02-11-2026 08:16:00,4.00,,\n";
+    let report = pair_report(
+        a,
+        b,
+        json!([["2026-11-02", "2026-11-02"], ["2026-11-02", "2026-11-02"]]),
+        json!(["QK00000001", "QK00000002", "QK00000003", "QK00000004"]),
+    )
+    .unwrap();
+    assert_eq!(
+        report["not_recorded"],
+        json!([
+            {"receipt":"QK00000001","amount":"5.00","file":1,"row":2},
+            {"receipt":"QK00000002","amount":"9.00","file":1,"row":3},
+            {"receipt":"QK00000003","amount":"3.00","file":1,"row":4},
+            {"receipt":"QK00000004","amount":"4.00","file":2,"row":3}
+        ])
+    );
+}
+
+#[test]
+fn a_repeat_within_either_file_of_a_shared_receipt_is_counted_once_and_all_three_rows_are_flagged() {
+    let line = "QK00000001,02-11-2026 08:15:00,5.00,,\n";
+    let twice = line.repeat(2);
+    for (a, b, source_rows) in [
+        (twice.as_str(), line, vec![(1, 2), (1, 3), (2, 2)]),
+        (line, twice.as_str(), vec![(1, 2), (2, 2), (2, 3)]),
+    ] {
+        let report = pair_report(
+            a,
+            b,
+            json!([["2026-11-02", "2026-11-02"], ["2026-11-02", "2026-11-02"]]),
+            json!(["QK00000001"]),
+        )
+        .unwrap();
+        assert!(has_findings(&report));
+        assert_eq!(report["statement_total"], "5.00");
+        assert_eq!(report["overlaps"], json!([]));
+        let item = &report["review_receipts"][0];
+        assert_eq!(item["repeated_in_file"], true);
+        let expected: Vec<_> = source_rows
+            .into_iter()
+            .map(|(file, row)| json!({"file":file,"row":row,"amount":"5.00","kind":"credit"}))
+            .collect();
+        assert_eq!(item["sources"], json!(expected));
+    }
+}
+
+#[test]
+fn conflicting_receipts_identify_all_recorded_payments_even_when_a_reversal_is_present() {
+    let a = b"Receipt,Date,Paid In,Details,Withdrawn\nQK00000002,02-11-2026 09:00:00,900.00,,\n";
+    let b = b"Receipt,Date,Paid In,Details,Withdrawn\nQK00000002,02-11-2026 09:00:00,901.00,,\nQK00000020,03-11-2026 08:15:00,,Reversal for QK00000002,-901.00\n";
+    let input = serde_json::from_value(json!({"format":2,"from":"2026-11-02","to":"2026-11-02","ranges":[["2026-11-02","2026-11-02"],["2026-11-02","2026-11-02"]],
+        "codes":["QK00000002"],"payments":[{"id":17,"code":"QK00000002","amount":"950.00","in_period":true},{"id":23,"code":"QK00000002","amount":"2.50","in_period":false}],"ignored":[]})).unwrap();
+    let report = statement_reconciler::reconcile_pair([a, b], 100, Nairobi, input).unwrap();
+    assert_eq!(report["statement_total"], "0.00");
+    assert_eq!(report["recorded_total"], "950.00");
+    assert_eq!(report["review_receipts"][0]["payment_ids"], json!([17, 23]));
+    assert_eq!(report["reversed_but_recorded"][0]["recorded"], "952.50");
+}
+
+#[test]
+fn pair_and_json_options_work_in_either_order() {
+    let mut data = portal_ledger();
+    data["format"] = json!(2);
+    let range = json!([data["from"], data["to"]]);
+    data["ranges"] = json!([range, range]);
+    let run = |flags: [&str; 2]| cli_with(&[flags[0], flags[1], PORTAL, PORTAL, "10000", "Africa/Nairobi", "-"], &data);
+    let first = run(["--json", "--pair"]);
+    let second = run(["--pair", "--json"]);
+    assert_eq!(first.status.code(), Some(0), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(first.status.code(), second.status.code());
+    assert_eq!(first.stdout, second.stdout);
 }

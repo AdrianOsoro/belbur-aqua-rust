@@ -15,3 +15,15 @@ parsed CSV. Findings refer to payment IDs and original CSV record numbers. Larav
 The program does not open a database or change a payment.
 
 Exit 0 means everything matches, 1 means findings and 2 means the report could not be produced.
+
+## Two files (0.2)
+Use `--json --pair first.csv second.csv 10000 Africa/Nairobi ledger.json`. Ledger format 2 includes
+`ranges`, the inclusive date range of credits in each file that has any. In-period ledger totals cover
+the union of those ranges. Identical shared credits count once. When credited amounts differ between
+files, that receipt has no amount in the received subtotal. Every reversal is listed for checking,
+including a reversal in a file without new credits. The total is gross before reversals. Each overlap
+and review item names the source file (1 or 2) and original CSV record number for each amount.
+Missing receipts also carry separate `file` and `row` fields. A receipt present in both files with
+an extra credit in either file is flagged for review. Equal amounts still count once and every source
+row is shown. Conflicting amounts list all matching live payment IDs, including an empty list when
+nothing is recorded. The CLI also accepts `--pair --json`.
