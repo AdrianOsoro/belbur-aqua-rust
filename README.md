@@ -6,6 +6,7 @@ Laravel repo so Rust work can move freely without any risk to the live system.
 | Crate | What it does | Replaces |
 |---|---|---|
 | [`statement-reader`](crates/statement-reader) | Reads M-Pesa portal and KCB statements (CSV) into payment rows | `App\Mpesa\StatementReader` |
+| [`statement-reconciler`](crates/statement-reconciler) | Checks one M-Pesa statement against live payments and reports five discrepancy categories | The comparison in `App\Mpesa\StatementReconciliation` |
 | [`customer-import-normalizer`](crates/customer-import-normalizer) | Checks and cleans customer import rows | `App\Imports\Customers\CustomerImportNormalizer` |
 | [`belbur-rules`](crates/belbur-rules) | The billing and reading rules, shared by these tools and (as WebAssembly) the agent's phone, including the swapped-digit suggestion | Mirrors `ConsumptionCheck` and `BillingService::calculateForTariff()` (replaces nothing) |
 | [`load-test`](crates/load-test) | Many agents saving readings while payments arrive, before go-live (throwaway copies only) | Adds a tool (replaces nothing) |
