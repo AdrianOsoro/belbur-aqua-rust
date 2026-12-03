@@ -36,22 +36,30 @@ Each reason has a weight; they combine as independent evidence (score = 1 − Π
 | ... two keystrokes away (numbers of 5 characters or more) | 0.3 |
 | The payer's phone is the customer's phone (says how many customers share it, if more than one) | 0.6 |
 | The digits M-Pesa shows of a hidden number (2547\*\*\*\*678) fit the customer's phone, at least 4 shown | 0.1 |
-| The payer's name has all of the customer's names (2 or more), or 3 or more of them | 0.4 |
+| The payer's name has all of the customer's names (2 or more), or 3 or more of them | 0.4; 0.15 when more than 2 customers have that name |
 | The payer's name has 2 of the customer's names | 0.25 |
-| The payer's name shares one name with the customer, and at most 2 customers have that name | 0.15 |
+| The payer's name shares one name with the customer, and at most 2 customers have that name (supports only) | 0.15 |
 | The amount is exactly what the customer owes in all, or what is unpaid on one of its bills | 0.25 |
 | The customer paid this amount 2 or more times in its latest payments | 0.2 |
 | ... once | 0.1 |
 
-- A customer is suggested only with an account, full phone or name reason: an amount or a hidden phone number
-  alone suggests nobody (hundreds of customers pay KES 1,000).
+- A customer is suggested only with an account, full phone or name (two names or more) reason: an amount, a hidden
+  phone number or one shared name alone suggests nobody (hundreds of customers pay KES 1,000).
+- **Two clues at least below *likely*:** a customer scoring under 0.5 needs two reasons. A full name alone (0.4) or
+  an account two keystrokes away alone (0.3) is not shown.
 - Name words match allowing one spelling slip (Jaro-Winkler ≥ 0.92, words of 4 letters or more); initials and
   titles are left out.
-- **Confidence:** *very likely* from 0.75, *likely* from 0.5, *possible* from 0.3; below that, not suggested.
-  When another customer's score is within 0.05, each is one step less sure (*very likely* → *likely* → *possible*),
-  with "Another customer fits this payment about as well: check which one before assigning." So *very likely* is
-  never said of two customers for one payment.
-- At most three customers, highest score first, then lowest id.
+- **Confidence:** from the score, *very likely* from 0.75, *likely* from 0.5, *possible* from 0.3; below that, not
+  suggested. Then, so the word is true of the customer and not only of its clues:
+  - **Only the best customer can be *very likely*, and only 0.15 or more ahead of the next.** Otherwise it is
+    *likely* ("Another customer also fits this payment well: check which one before assigning."), and every other
+    customer is at most *likely* ("Another customer fits this payment better: ...").
+  - When another customer's score is within 0.05, each is one step below its score's word (*very likely* →
+    *likely* → *possible*): "Another customer fits this payment about as well: check which one before assigning."
+- **At most three customers**, highest score first. **When more than three fit about as well as the best** (within
+  0.05), **nobody is suggested** and `many_fit` says how many, so staff search instead of being shown three picked
+  by id. A tie is never cut by id either: when the first customer left out fits about as well as the last shown,
+  those like it are left out too, and the best says how many others fit less well and are not shown.
 
 ### Customers who may be the same person
 
@@ -87,13 +95,15 @@ one `*`.
 Output (`--json`):
 
 ```json
-{"format": 1, "payments_checked": 1, "customers_compared": 1,
- "suggestions": [{"transaction_id": 3, "candidates": [{"customer_id": 7, "confidence": "very likely", "score": 0.78,
-   "reasons": ["The account typed, 12354, is this customer's number 12345 with two neighbouring digits swapped.", "..."]}]}],
+{"format": 1, "payments_checked": 2, "customers_compared": 30,
+ "suggestions": [{"transaction_id": 3, "many_fit": null, "candidates": [{"customer_id": 7, "confidence": "very likely", "score": 0.78,
+   "reasons": ["The account typed, 12354, is this customer's number 12345 with two neighbouring digits swapped.", "..."]}]},
+                 {"transaction_id": 4, "many_fit": 20, "candidates": []}],
  "duplicates": [{"customer_ids": [7, 9], "confidence": "likely", "reasons": ["..."]}]}
 ```
 
-The score is for ordering; the office sees the confidence word and the reasons.
+The score is for ordering; the office sees the confidence word and the reasons. `many_fit` is null unless more
+than three customers fit about as well, in which case `candidates` is empty.
 
 ## Use
 
@@ -104,8 +114,8 @@ fuzzy-match --json export.json    # what the app imports; - reads standard input
 
 Exit 0: nothing found. 1: suggestions or duplicates found. 2: bad input or usage (with a usage line).
 
-In the app, `php artisan mpesa:find-likely-matches` (nightly) exports, runs this and keeps the results. It does
-nothing while the binary isn't installed (`FUZZY_MATCH_BINARY`, default `bin/fuzzy-match`).
+In the app, `php artisan mpesa:find-likely-matches` (hourly 07:00–19:00, and before the 02:00 data health scan)
+exports, runs this and keeps the results. It does nothing while the binary isn't installed (`FUZZY_MATCH_BINARY`, default `bin/fuzzy-match`).
 
 ## Why strsim
 
@@ -119,6 +129,8 @@ duplicates), and the name rules above want word-by-word matching we can explain 
 
 `cargo test -p fuzzy-match`: each rule above on hand-made customers (a swap found, a short number not compared,
 an amount or a hidden phone alone suggesting nobody, a common surname saying nothing, customers who fit about as
-well each less sure, at most three), the duplicate rules (a shared phone alone and a crowded phone not counted),
+well each less sure, at most three; and the reviewer's cases: a neighbour paying, two John Kamaus with a shared
+family phone, twenty John Kamaus, one shared name with a hidden phone, a four-way tie; and never more than one
+*very likely*, always the first, over 75 mixed payments), the duplicate rules (a shared phone alone and a crowded phone not counted),
 exact money, a report with no names or phones in it, and the CLI's exit codes and usage line. belbur-aqua's
 `FuzzyMatchTest` runs the real binary on customers, bills and payments the app made.

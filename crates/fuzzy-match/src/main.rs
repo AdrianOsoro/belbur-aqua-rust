@@ -43,14 +43,17 @@ fn main() -> ExitCode {
         println!("{}", serde_json::to_string_pretty(&report).expect("a report always serialises"));
     } else {
         println!(
-            "{} payments and {} customers compared: {} payments with likely customers, {} likely duplicate pairs.",
-            report.payments_checked,
-            report.customers_compared,
-            report.suggestions.len(),
-            report.duplicates.len()
+            "{} and {} compared: {} with likely customers, {}.",
+            count(report.payments_checked, "payment", "payments"),
+            count(report.customers_compared, "customer", "customers"),
+            count(report.suggestions.len(), "payment", "payments"),
+            count(report.duplicates.len(), "likely duplicate pair", "likely duplicate pairs"),
         );
         for s in &report.suggestions {
             println!("\nPayment {}:", s.transaction_id);
+            if let Some(many) = s.many_fit {
+                println!("  {many} customers fit about as well: none suggested.");
+            }
             for c in &s.candidates {
                 println!("  customer {} ({}): {}", c.customer_id, c.confidence, c.reasons.join(" "));
             }
@@ -70,6 +73,11 @@ fn main() -> ExitCode {
     } else {
         ExitCode::from(1)
     }
+}
+
+/// "1 payment", "2 payments".
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 fn trouble(message: &str) -> ExitCode {

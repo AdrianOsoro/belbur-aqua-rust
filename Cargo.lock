@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "fuzzy-match"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
