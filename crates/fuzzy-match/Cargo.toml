@@ -1,0 +1,13 @@
+[package]
+name = "fuzzy-match"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Likely owners for M-Pesa payments nobody could match, and customer records that are probably the same person, with the reasons."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Edit distance for account numbers (optimal string alignment: a swap of neighbours is one slip) and Jaro-Winkler
+# for names. Pure Rust, no dependencies of its own, so the static musl build stays simple.
+strsim = "0.11"
