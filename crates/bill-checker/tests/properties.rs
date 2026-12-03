@@ -99,6 +99,7 @@ fn export_of(
         tariffs: vec![Tariff {
             band_mode: BandMode::Whole,
             minimum_charge: None,
+            levies: Vec::new(),
             id: 1,
             category: "DOMESTIC".into(),
             effective_from: "2026-01-01".into(),
@@ -117,6 +118,8 @@ fn export_of(
         bills: vec![Bill {
             minimum_top_up: None,
             water_bands: None,
+            levies: None,
+            levies_total: None,
             id: 7,
             bill_number: "BILL-202611-7".into(),
             tariff_category: "DOMESTIC".into(),

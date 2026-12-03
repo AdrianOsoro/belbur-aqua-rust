@@ -1,4 +1,5 @@
-//! Every bill must come out exactly as PHP makes it, in both band modes, with and without a minimum charge.
+//! Every bill must come out exactly as PHP makes it, in both band modes, with and without a minimum charge and
+//! levies.
 //!
 //! tests/fixtures/bill-php-answers.jsonl.gz holds BillingService::calculateForTariff()'s answers for thousands of
 //! bills (every band edge a ten-thousandth either side, times 1, 2, 3 and 7 months; odd rates; three standing
@@ -18,7 +19,7 @@ fn charges_every_bill_exactly_as_php_does() {
     let file = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/bill-php-answers.jsonl.gz")).unwrap();
     let mut text = String::new();
     flate2::read::GzDecoder::new(file).read_to_string(&mut text).unwrap();
-    let (mut checked, mut stepped, mut topped_up) = (0, 0, 0);
+    let (mut checked, mut stepped, mut topped_up, mut levied) = (0, 0, 0, 0);
     let mut failures = Vec::new();
     for (line_number, line) in BufReader::new(text.as_bytes()).lines().enumerate() {
         let case: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -40,11 +41,21 @@ fn charges_every_bill_exactly_as_php_does() {
         } else {
             BandMode::Whole
         };
+        let levies: Vec<(String, i128)> = case["levies"]
+            .as_array()
+            .map(|levies| {
+                levies
+                    .iter()
+                    .map(|l| (l[0].as_str().unwrap().to_owned(), number(&l[1], 4)))
+                    .collect()
+            })
+            .unwrap_or_default();
         let tariff = Tariff {
             brackets: &brackets,
             standing_fee: number(&case["standing_fee"], MONEY),
             mode,
             minimum_charge: case["minimum_charge"].as_str().map(|m| fixed::parse(m, MONEY).unwrap()),
+            levies: &levies,
         };
         let result = calculate_tariff(
             &tariff,
@@ -70,9 +81,23 @@ fn charges_every_bill_exactly_as_php_does() {
                     }
                     _ => false,
                 };
+                let levies_match = match answer["levies"].as_array() {
+                    None => c.levies.is_empty(),
+                    Some(theirs) => {
+                        c.levies.len() == theirs.len()
+                            && c.levies.iter().zip(theirs).all(|(o, t)| {
+                                o.name == t["name"].as_str().unwrap()
+                                    && o.percent == number(&t["percent"], 4)
+                                    && o.amount == number(&t["amount"], MONEY)
+                            })
+                    }
+                };
+                levied += usize::from(c.levies_total > 0);
                 stepped += usize::from(c.water_bands.as_ref().is_some_and(|b| !b.is_empty()));
                 topped_up += usize::from(c.minimum_top_up > 0);
                 bands_match
+                    && levies_match
+                    && c.levies_total == number(&answer["levies_total"], MONEY)
                     && c.consumption == number(&answer["consumption"], READING)
                     && c.rate_per_m3 == number(&answer["rate_per_m3"], MONEY)
                     && c.consumption_charge == number(&answer["consumption_charge"], MONEY)
@@ -89,7 +114,10 @@ fn charges_every_bill_exactly_as_php_does() {
     }
     assert!(checked > 5_000, "only {checked} cases");
     // The fixture must exercise what it is for.
-    assert!(stepped > 1_000 && topped_up > 500, "{stepped} stepped bills, {topped_up} topped up");
+    assert!(
+        stepped > 1_000 && topped_up > 500 && levied > 1_000,
+        "{stepped} stepped bills, {topped_up} topped up, {levied} with levies"
+    );
     assert!(
         failures.is_empty(),
         "{} of {checked} differ from PHP; the first:\n{}",

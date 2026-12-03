@@ -75,3 +75,14 @@ test('tries a step-by-step tariff with a minimum charge on past bills', () => {
     // Without band_mode: whole-band, as before.
     assert.equal(rules.simulateTariff({ standing_fee: '0', brackets: [{ min: '0', max: null, rate: '10' }], bills: [{ period: '2026-10-01', previous: '0', current: '1', months: 1, charged: '10.00' }] }).proposed, '10.00');
 });
+
+test('tries proposed levies on the water charge only', () => {
+    // 10 m³ at a flat 100: water 1,000 + 200 standing + 10% levy (100.00) + 2.5% levy (25.00).
+    const outcome = rules.simulateTariff({
+        standing_fee: '200',
+        brackets: [{ min: '0', max: null, rate: '100' }],
+        levies: [{ name: 'Sewerage levy', percent: '10' }, { name: 'Conservation levy', percent: '2.5' }],
+        bills: [{ period: '2026-10-01', previous: '0', current: '10', months: 1, charged: '1200.00' }],
+    });
+    assert.equal(outcome.proposed, '1325.00');
+});

@@ -25,6 +25,17 @@ pub struct Tariff<'a> {
     pub mode: BandMode,
     /// A minimum charge a month, if any.
     pub minimum_charge: Option<i128>,
+    /// Levies (0.5): name and percentage of the water charge in ten-thousandths of a percent (10% = 100_000), in
+    /// the order the bill prints them.
+    pub levies: &'a [(String, i128)],
+}
+
+/// One levy on a bill: its name, its percentage (ten-thousandths of a percent) and its amount to the cent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Levy {
+    pub name: String,
+    pub percent: i128,
+    pub amount: i128,
 }
 
 /// One band's part of a step-by-step bill: from and to (None: the open top band) in ten-thousandths of a m³ (the
@@ -49,6 +60,9 @@ pub struct Charges {
     pub minimum_top_up: i128,
     /// A step-by-step bill's bands (None on a whole-band bill).
     pub water_bands: Option<Vec<WaterBand>>,
+    /// The tariff's levies on this bill (empty when it has none) and their total.
+    pub levies: Vec<Levy>,
+    pub levies_total: i128,
     pub total_charges: i128,
 }
 
@@ -77,6 +91,7 @@ pub fn calculate(
             standing_fee: tariff_standing_fee,
             mode: BandMode::Whole,
             minimum_charge: None,
+            levies: &[],
         },
         previous,
         current,
@@ -113,6 +128,18 @@ pub fn calculate_tariff(tariff: &Tariff, previous: i128, current: i128, months: 
     // A minimum charge a month tops the bill up to the minimum for its months, as its own line.
     let charged = consumption_charge + standing_fee;
     let minimum_top_up = tariff.minimum_charge.map_or(0, |minimum| (minimum * months - charged).max(0));
+    // Each levy a percentage of the water charge only, to the cent, halves away from zero: cents × ten-thousandths
+    // of a percent is 1/100 of a millionth of a shilling, exact (BillingService: bcdiv(bcmul(charge, %), 100)).
+    let levies: Vec<Levy> = tariff
+        .levies
+        .iter()
+        .map(|(name, percent)| Levy {
+            name: name.clone(),
+            percent: *percent,
+            amount: fixed::round(consumption_charge * percent, MONEY + 4 + 2, MONEY),
+        })
+        .collect();
+    let levies_total = levies.iter().map(|levy| levy.amount).sum();
     Ok(Charges {
         consumption,
         rate_per_m3,
@@ -120,7 +147,9 @@ pub fn calculate_tariff(tariff: &Tariff, previous: i128, current: i128, months: 
         standing_fee,
         minimum_top_up,
         water_bands,
-        total_charges: charged + minimum_top_up,
+        levies,
+        levies_total,
+        total_charges: charged + minimum_top_up + levies_total,
     })
 }
 
