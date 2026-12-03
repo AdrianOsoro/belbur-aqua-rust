@@ -32,7 +32,8 @@ struct ReadingRequest {
     months: u32,
 }
 
-/// `{"reading", "previous_reading", "usual_use", "months"}` → `{"error"?, "high_use"?}` (see `check_reading`).
+/// `{"reading", "previous_reading", "usual_use", "months"}` → `{"error"?, "high_use"?, "likely_swap"?: {"reading", "message"}}`
+/// (see `check_reading`).
 ///
 /// # Safety
 /// `ptr` must point at `len` bytes written into a buffer from `alloc(len)`.

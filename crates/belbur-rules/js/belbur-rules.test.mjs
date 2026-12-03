@@ -43,3 +43,17 @@ test('tries a proposed tariff on past bills', () => {
     assert.deepEqual([outcome.more, outcome.less, outcome.same], [1, 0, 1]);
     assert.match(rules.simulateTariff({ bills: [], brackets: [{ min: '0', max: null, rate: 'x' }], standing_fee: '0' }).error, /rate "x"/);
 });
+
+test('suggests the reading meant when two neighbouring digits look swapped', () => {
+    // Last reading 1230, usually 15 m³ a month: 1425 typed, 1245 meant. Only a suggestion: it is still a reading.
+    const check = rules.checkReading({ reading: '1425', previous_reading: '1230.0000', usual_use: '15.0000', months: 1 });
+    assert.equal(check.likely_swap.reading, '1245');
+    assert.match(check.likely_swap.message, /^Did you mean 1245\? 1425 would be 195 m³ since the last reading/);
+    assert.ok(check.high_use, 'the high-use question still stands for what was typed');
+    // Below the last reading: refused as typed, with the suggestion.
+    const lower = rules.checkReading({ reading: '1132', previous_reading: '1300', usual_use: '12', months: 1 });
+    assert.ok(lower.error);
+    assert.equal(lower.likely_swap.reading, '1312');
+    // An ordinary reading: nothing.
+    assert.equal(rules.checkReading({ reading: '1245', previous_reading: '1230', usual_use: '15', months: 1 }).likely_swap, undefined);
+});

@@ -69,7 +69,7 @@ checksum = "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567"
 
 [[package]]
 name = "belbur-rules"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "serde",
@@ -1025,6 +1025,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 name = "meter-patterns"
 version = "0.2.1"
 dependencies = [
+ "belbur-rules",
  "serde",
  "serde_json",
 ]
