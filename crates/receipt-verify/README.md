@@ -61,8 +61,9 @@ node --test crates/receipt-verify/js/receipt-verify.test.mjs
 ```
 
 Same plain C interface as belbur-rules (`alloc`, `dealloc`, `verify_receipt`: JSON in, JSON out), loaded by
-`js/receipt-verify.js`. Measured (3 Dec 2026, release build): 189 KB (78 KB gzipped); loads in about 1 ms and
-checks a code in about 0.14 ms in Node 24. (The musl build prints "dropping unsupported crate type `cdylib`":
+`js/receipt-verify.js`. Measured (3 Dec 2026, release build): 189 KB (78 KB gzipped); 0.2.0 (ed25519-dalek 3):
+190 KB (80 KB gzipped). Loads in about 1 ms and checks a code in about 0.14 ms in Node 24 (0.13 ms in Node 22,
+4 Dec 2026, the same for 0.1.0 and 0.2.0). (The musl build prints "dropping unsupported crate type `cdylib`":
 expected, the binary does not need it.)
 
 ## Tests
@@ -71,3 +72,9 @@ expected, the binary does not need it.)
 by belbur-aqua's `tools/receipt-verify/export-fixtures.php`). They must all check here, and each changed amount,
 date, number, method, key id or signature must not (`tests/php_signed.rs`); `tests/cli.rs` covers the tool
 contract.
+
+`tests/fixtures/dalek2-vectors.json` holds signatures written with ed25519-dalek 2 (what 0.1.0 shipped) before the
+move to ed25519-dalek 3, from published test seeds: the same seeds must give the same public keys and the very
+same signatures, every code must still be genuine, changed details and the wrong key must still fail, and
+`verify_strict` must refuse the same hostile inputs (`tests/dalek2_vectors.rs`). Keep it: it is the proof that
+receipts printed under 0.1.0 still check.
