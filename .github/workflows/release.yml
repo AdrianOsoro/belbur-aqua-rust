@@ -51,10 +51,12 @@ jobs:
       # musl: one static binary that runs on the Ubuntu server whatever its C library version.
       - name: Build a static x86_64 Linux binary
         if: steps.tag.outputs.crate != 'belbur-rules'
-        # ring (rustls's cryptography, for load-test) has C in it; clang can build it for musl.
+        # rustls's cryptography (ring, and aws-lc for load-test) has C in it, built against musl's own headers by
+        # musl-tools' musl-gcc (glibc's headers rename strtol and sscanf to symbols musl doesn't have). Same as CI.
         env:
-          CC_x86_64_unknown_linux_musl: clang
+          CC_x86_64_unknown_linux_musl: musl-gcc
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
           rustup target add x86_64-unknown-linux-musl
           cargo build --release --locked -p "${{ steps.tag.outputs.crate }}" --target x86_64-unknown-linux-musl
           mkdir -p dist

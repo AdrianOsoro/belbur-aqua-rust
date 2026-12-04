@@ -19,10 +19,13 @@ jobs:
       # The releases are static musl binaries: build them here too, so a crate that cannot be built that way
       # (OpenSSL, for one) fails before it is merged, not when it is tagged.
       - name: Build the release binaries (static, musl)
-        # ring (rustls's cryptography) has C in it; clang can build it for musl, gcc cannot without musl-tools.
+        # rustls's cryptography (ring, and aws-lc for load-test) has C in it, which must be built against musl's
+        # headers: against glibc's (plain clang), glibc 2.38+ renames strtol and sscanf to __isoc23_* symbols that
+        # musl doesn't have, and aws-lc fails to link. musl-tools' musl-gcc builds with musl's own headers.
         env:
-          CC_x86_64_unknown_linux_musl: clang
+          CC_x86_64_unknown_linux_musl: musl-gcc
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
           rustup target add x86_64-unknown-linux-musl
           cargo build --release --locked --target x86_64-unknown-linux-musl --workspace --bins
       # belbur-rules also ships to phones as WebAssembly: lint it for that target, build it, and run the

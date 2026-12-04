@@ -15,7 +15,7 @@ Rust tools for the Laravel app **belbur-aqua** (water billing, Kenya). The app a
 - One crate per tool under `crates/`, edition 2024, in one workspace.
 - A tag `<crate>-v<version>` releases a static musl binary `<crate>-x86_64-linux` and `SHA256SUMS`
   (`belbur-rules` releases its `.wasm` and JS loader instead). CI builds the musl binaries on every PR, so a release
-  never fails to build (it did once, over OpenSSL: use rustls, and clang for `ring`).
+  never fails to build (it did once, over OpenSSL: use rustls, and musl-tools' `musl-gcc` for its C).
 - Keep `README.md`'s tool table and the crate's own `README.md` (what it finds or does, and its rules) up to date.
 
 ## The tool contract
