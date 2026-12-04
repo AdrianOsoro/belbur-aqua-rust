@@ -1,6 +1,6 @@
 [package]
 name = "receipt-verify"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 publish.workspace = true
 description = "Checks the signed QR code on a Belbur Aqua payment receipt: in the browser (WebAssembly) and on the command line."
@@ -11,7 +11,12 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 # Verification only (no signing, no randomness): pure Rust, so it builds for WebAssembly and static musl alike.
-ed25519-dalek = { version = "2", default-features = false }
+ed25519-dalek = { version = "3", default-features = false }
+# Not used directly: a floor under ed25519-dalek's own "5.0.0" requirement, so a lock refresh can never go back to
+# 5.0.0, whose AVX-512 backend could return wrong points (RUSTSEC-2026-0620, fixed in 5.1.0). Our builds do not
+# compile that backend (it needs -C target-feature=+avx512ifma,+avx512vl or target-cpu=native), but a build that
+# did would check receipts with it.
+curve25519-dalek = { version = "5.1", default-features = false }
 base64 = { version = "0.22", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
