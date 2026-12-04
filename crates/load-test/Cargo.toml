@@ -1,13 +1,18 @@
 [package]
 name = "load-test"
-version = "0.1.1"
+version = "0.2.0"
 edition.workspace = true
 publish.workspace = true
 description = "Many meter agents saving readings while M-Pesa payments arrive: does Belbur Aqua hold at peak?"
 
 [dependencies]
-# rustls, not OpenSSL: the release is a static musl binary, which cannot link the system OpenSSL.
-goose = { version = "0.17", default-features = false, features = ["rustls-tls"] }
+# rustls, not OpenSSL: the release is a static musl binary, which cannot link the system OpenSSL. From goose 0.18
+# its HTTP client (reqwest 0.13) always uses rustls, and `rustls-tls` only touches the WebSocket Controller, which
+# this tool doesn't use. `cookies` was always on before 0.18 and is now a default feature: agents need it to stay
+# signed in.
+goose = { version = "0.19", default-features = false, features = ["cookies"] }
+# Goose's command line is a clap parser; the tool calls it directly to accept goose 0.17's option names.
+clap = "4"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

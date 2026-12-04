@@ -7,12 +7,14 @@
 //!
 //! ```text
 //! BELBUR_LOADTEST_PASSWORD=… BELBUR_MPESA_TOKEN=… load-test --host https://staging.example \
-//!     --users 22 --hatch-rate 4 --run-time 5m --report-file report.html
+//!     --users 22 --increase-rate 4 --run-time 5m --report-file report.html
 //! ```
 //!
 //! Agents use the phone's offline reading endpoint (the same ReadingService::record as the reading screen);
 //! payments use the Daraja C2B confirmation callback (as Safaricom sends them). Weights: 10 agents to 1 payer.
 
+use clap::Parser;
+use goose::config::GooseConfiguration;
 use goose::prelude::*;
 use rand::Rng;
 use regex::Regex;
@@ -26,7 +28,9 @@ static NEXT_AGENT: AtomicUsize = AtomicUsize::new(1);
 static TOKEN_INPUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"name="_token"\s+value="([^"]+)""#).unwrap());
 static PAGE_CSRF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""csrf"\s*:\s*"([^"\\]+)""#).unwrap());
 
-/// What one agent keeps between requests: the round's meters and where it has got to.
+/// What one agent keeps between requests: the round's meters and where it has got to. Goose (0.18 on) needs
+/// session data to be `Clone`.
+#[derive(Clone)]
 struct Agent {
     csrf: String,
     meters: Vec<Meter>,
@@ -51,7 +55,15 @@ async fn main() -> Result<(), GooseError> {
         eprintln!("load-test: set BELBUR_LOADTEST_PASSWORD (printed by php artisan loadtest:prepare).");
         std::process::exit(2);
     }
-    GooseAttack::initialize()?
+    let attack = match old_flags_renamed(std::env::args()) {
+        None => GooseAttack::initialize()?,
+        // Goose's own parser (clap), so help and mistakes are answered as goose answers them.
+        Some(args) => match GooseConfiguration::try_parse_from(args) {
+            Ok(configuration) => GooseAttack::initialize_with_config(configuration)?,
+            Err(e) => e.exit(),
+        },
+    };
+    attack
         .register_scenario(
             scenario!("MeterAgent")
                 .set_weight(10)?
@@ -67,6 +79,31 @@ async fn main() -> Result<(), GooseError> {
         .execute()
         .await?;
     Ok(())
+}
+
+/// Goose 0.18 renamed `--hatch-rate` to `--increase-rate` and `--startup-time` to `--increase-time` (the short
+/// `-r` and `-s` are unchanged). Runbooks and the app's docs give the old names, so they keep working: this returns
+/// the command line (program name first) with the old names replaced, or None when none was used (then goose reads
+/// the command line itself).
+fn old_flags_renamed(args: impl Iterator<Item = String>) -> Option<Vec<String>> {
+    const RENAMED: [(&str, &str); 2] = [("--hatch-rate", "--increase-rate"), ("--startup-time", "--increase-time")];
+    let mut changed = false;
+    let args = args
+        .map(|arg| {
+            for (old, new) in RENAMED {
+                if arg == old {
+                    changed = true;
+                    return new.to_owned();
+                }
+                if let Some(value) = arg.strip_prefix(old).and_then(|rest| rest.strip_prefix('=')) {
+                    changed = true;
+                    return format!("{new}={value}");
+                }
+            }
+            arg
+        })
+        .collect();
+    changed.then_some(args)
 }
 
 /// Sign in as the next load-test agent, and keep the CSRF token the reading screen uses.
@@ -264,6 +301,20 @@ mod tests {
         );
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(20_789), (2026, 12, 2));
+    }
+
+    #[test]
+    fn old_ramp_up_flags_still_work() {
+        let args = |line: &str| line.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(old_flags_renamed(args("--host h --users 22 -r 4").into_iter()), None);
+        assert_eq!(
+            old_flags_renamed(args("--users 22 --hatch-rate 4 --startup-time=10s").into_iter()),
+            Some(args("--users 22 --increase-rate 4 --increase-time=10s"))
+        );
+        // Parsed by goose exactly as the new names.
+        let configuration =
+            GooseConfiguration::parse_args_default(&old_flags_renamed(args("--hatch-rate 4").into_iter()).unwrap()).unwrap();
+        assert_eq!(configuration.increase_rate.as_deref(), Some("4"));
     }
 
     #[test]
