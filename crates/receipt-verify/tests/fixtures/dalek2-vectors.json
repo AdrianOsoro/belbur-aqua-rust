@@ -1,0 +1,146 @@
+{
+  "about": "Ed25519 vectors written with ed25519-dalek 2.2.0 / curve25519-dalek 4.1.3 (receipt-verify 0.1.0) before the upgrade to ed25519-dalek 3: published TEST keys only. Signed bytes are \"belbur-receipt:\" + payload.",
+  "domain": "belbur-receipt:",
+  "keys": [
+    {
+      "public_key": "Mwuz1Qa-JByDvJsZrfSJy3f9GM4VrVilRxKL68satE8",
+      "receipts": [
+        {
+          "payload": "1~Mwuz1Qa-~R-01838~3728.75~2026-10-10~13672~MPESA",
+          "signature": "D2bXmeYz9C5j8pNl3PqH2lGumBYornXYdf5ytwI_s0gWjBoFIWm6gNk5JCiWExOm_RwrXsV3zGdkV23Xk7k4Bw"
+        },
+        {
+          "payload": "1~Mwuz1Qa-~R-00001~1500.00~2026-12-03~10234~CASH",
+          "signature": "1GcOVYQSZMEnm8l0k0paAaLExRLASZ1E_11n0g1yKunhzYSDG1pNt6AYRC7of2JSo_izVJv1ZnxG-IpmeT-CCQ"
+        },
+        {
+          "payload": "1~Mwuz1Qa-~R-123456~0.50~2028-02-29~CUST/2026_007.a~BANK",
+          "signature": "Rvc0AC6grOPmSEh3DGHPrrTIZtH1atgxJlBo-uGmQOZTuqoATaLlulSRxJm7ubEKB7a7NA46bGOiYIdpBdVCAA"
+        },
+        {
+          "payload": "1~Mwuz1Qa-~R-99999~999999999999.99~2026-01-31~1~OTHER",
+          "signature": "2JtSHo8188Hyxg5s3QOVvUISTKUhC15N64M4N7vhVmoPVbTah09hhu9g8_3hwuYP5bwXi5zVP5f-0WSpb_KwDA"
+        },
+        {
+          "payload": "1~Mwuz1Qa-~R-00002~0.00~2026-12-04~A.B_C/D-E~MPESA",
+          "signature": "_mu12JaWx3py6SlYCwTy_rH65gxLhUxW-_eWaEzuvaPELN6EdzqwgX-YC2PKd8quKzeOje2AVM6_E7Zl5UpYBg"
+        },
+        {
+          "payload": "1~Mwuz1Qa-~R-0000000000000000000000000000000000000X~120000.05~2099-12-31~9999999999999999999999999999999999999999~CHEQUE",
+          "signature": "a8TlqQQQ5Gt1p5jOWH1rTion2NFIxMgQ1euewe2UVeNkCw4eC51FPKXtPwAbiG_xxeZ_ToSx4I7aD4iTcqqtCw"
+        }
+      ],
+      "seed_base64": "QygGYliSMc3fHzCDjLLK/cFuDiNXF0ZTLFcjfBEAJnU="
+    },
+    {
+      "public_key": "mIxLe0Pwt6pQe7Vq3WFHBBCEUlD1i3HwILdJqMT1jb0",
+      "receipts": [
+        {
+          "payload": "1~mIxLe0Pw~R-01838~3728.75~2026-10-10~13672~MPESA",
+          "signature": "F7t3dGKgIV4XdFRgAMQOKydlN1Adn5inx4S98qMGZifDkJbeDyQf16DsXsN1u76pevZWf-9JuJGlkiFsrIKKCw"
+        },
+        {
+          "payload": "1~mIxLe0Pw~R-00001~1500.00~2026-12-03~10234~CASH",
+          "signature": "a3QGN7XqHDAVbBWqQJlqbnb_YOyfYESmWk03W-AqeSZyfYKrHyFA0FXOpL6__QJ-VHP5qW3yGtUziHePiw_bBg"
+        },
+        {
+          "payload": "1~mIxLe0Pw~R-123456~0.50~2028-02-29~CUST/2026_007.a~BANK",
+          "signature": "4MPRJmayuoadVT_x3b4dtuvdh3KyGcMgHyOQcDyDJTRI9qz-Eg65ksSgVuzTMsXqZJ0YNzD7yjEfPIDhmALuBQ"
+        },
+        {
+          "payload": "1~mIxLe0Pw~R-99999~999999999999.99~2026-01-31~1~OTHER",
+          "signature": "EPDOxGHYUQ4878M17VIzLZOTsgr2THW4VbyHTLAxn0drJdLx3ajfEly5L1yBc9Z-JUu4DWGsJt01T8QvoEk-Bw"
+        },
+        {
+          "payload": "1~mIxLe0Pw~R-00002~0.00~2026-12-04~A.B_C/D-E~MPESA",
+          "signature": "LF4i_2h4-J04-cLoi1C67yVdhb3pEfEI7aUPOrjB_uywcpLagWZMdptIVgi72ofxxP8D6c7hbO5K0kaEQjX-DA"
+        },
+        {
+          "payload": "1~mIxLe0Pw~R-0000000000000000000000000000000000000X~120000.05~2099-12-31~9999999999999999999999999999999999999999~CHEQUE",
+          "signature": "MSbyXnvmHZQKm0ypb1OJZ1SoZqQ5Ip312Fdg2VGJT32h8yT4HqeRfJszIN2up6VSyass1K7OxG5FDmEDBcLyCg"
+        }
+      ],
+      "seed_base64": "RAEeU7X9Sr8kb9WcpsgZgZIm81yFnPYm+5ndO1c4g/o="
+    },
+    {
+      "public_key": "iplRyzIxRF9LKkaxpIfl1382G4w0M8PcDTmANXzrhZk",
+      "receipts": [
+        {
+          "payload": "1~iplRyzIx~R-01838~3728.75~2026-10-10~13672~MPESA",
+          "signature": "bgmZdmU6B-pYwPrVHhvqE1B38APDE8VhrT0vT8yxSKGHMbpwLigEVYsii653wjOR2WuXaN3Iu82Re5UvwBHwBw"
+        },
+        {
+          "payload": "1~iplRyzIx~R-00001~1500.00~2026-12-03~10234~CASH",
+          "signature": "ztECtl7s1kKbDFRqUvRIiom__why5EXUiSCSBFuMlw36tdnOc5eOo0meuKVlcmDTQfGudNTDP7V1IZRZ7fr7Cw"
+        },
+        {
+          "payload": "1~iplRyzIx~R-123456~0.50~2028-02-29~CUST/2026_007.a~BANK",
+          "signature": "EEfxLyFSoThzFbWpRMfpC-V0LZ1aZD62v_MU9w5EcgIh3acz3Q7DHaPmcQajySIcAWfa8wZbNTm7T0-AemIuCw"
+        },
+        {
+          "payload": "1~iplRyzIx~R-99999~999999999999.99~2026-01-31~1~OTHER",
+          "signature": "yGQVgruCD3oSUC2iQQSn7dRwMBlyjojF8Yzv9CJMvxKWgTu8VTUSKyLmC8bs2rowd1rKuWo16O9kQgI08FXnAA"
+        },
+        {
+          "payload": "1~iplRyzIx~R-00002~0.00~2026-12-04~A.B_C/D-E~MPESA",
+          "signature": "HrQjt4OxjyrWyAF8dV1-QoERpT-uTLFH6ZxukduLR3OVHpEbqTalz_e4YPcNEHXgrNyLBSPSZpoLodzhMtMkBA"
+        },
+        {
+          "payload": "1~iplRyzIx~R-0000000000000000000000000000000000000X~120000.05~2099-12-31~9999999999999999999999999999999999999999~CHEQUE",
+          "signature": "GNUwKdsraLFI4PLkR63VyIEXUWxAR3h9l4-dORGI9ckaP5s_qUTsn8-_jb3wUHTOzWNUkcwWkNYkBIWwf6LgBg"
+        }
+      ],
+      "seed_base64": "kfPZ58XQ3RJb2kmT5IxFwKgZqxn9ZvgsyQBCZ4fXdyA="
+    }
+  ],
+  "verify_strict_cases": [
+    {
+      "case": "genuine",
+      "key_parses": true,
+      "message_base64": "YmVsYnVyLXJlY2VpcHQ6MX54flItMX4xLjAwfjIwMjYtMDEtMDF+MX5DQVNI",
+      "public_key": "Mwuz1Qa-JByDvJsZrfSJy3f9GM4VrVilRxKL68satE8",
+      "signature": "5ol_5fsvm1KiuodWbtBFhmiY3Yxdw-Jea5ys0joqX6IVbIM0nlIXEB4KiyT4LHEa9WyEVZcVqfcdBNhZXZ7lCQ",
+      "verify_strict": true
+    },
+    {
+      "case": "non-canonical s (s + L)",
+      "key_parses": true,
+      "message_base64": "YmVsYnVyLXJlY2VpcHQ6MX54flItMX4xLjAwfjIwMjYtMDEtMDF+MX5DQVNI",
+      "public_key": "Mwuz1Qa-JByDvJsZrfSJy3f9GM4VrVilRxKL68satE8",
+      "signature": "5ol_5fsvm1KiuodWbtBFhmiY3Yxdw-Jea5ys0joqX6ICQHmRuLUpaPSmgsfWJlAv9WyEVZcVqfcdBNhZXZ7lGQ",
+      "verify_strict": false
+    },
+    {
+      "case": "identity key, identity R, s = 0",
+      "key_parses": true,
+      "message_base64": "YmVsYnVyLXJlY2VpcHQ6MX54flItMX4xLjAwfjIwMjYtMDEtMDF+MX5DQVNI",
+      "public_key": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "signature": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "verify_strict": false
+    },
+    {
+      "case": "one byte of the message changed",
+      "key_parses": true,
+      "message_base64": "YmVsYnVyLXJlY2VpcHQ6MX54flItMX4xLjAwfjIwMjYtMDEtMDF+MX5DQVNY",
+      "public_key": "Mwuz1Qa-JByDvJsZrfSJy3f9GM4VrVilRxKL68satE8",
+      "signature": "5ol_5fsvm1KiuodWbtBFhmiY3Yxdw-Jea5ys0joqX6IVbIM0nlIXEB4KiyT4LHEa9WyEVZcVqfcdBNhZXZ7lCQ",
+      "verify_strict": false
+    },
+    {
+      "case": "R not a point",
+      "key_parses": true,
+      "message_base64": "YmVsYnVyLXJlY2VpcHQ6MX54flItMX4xLjAwfjIwMjYtMDEtMDF+MX5DQVNI",
+      "public_key": "Mwuz1Qa-JByDvJsZrfSJy3f9GM4VrVilRxKL68satE8",
+      "signature": "_________________________________________38VbIM0nlIXEB4KiyT4LHEa9WyEVZcVqfcdBNhZXZ7lCQ",
+      "verify_strict": false
+    },
+    {
+      "case": "public key not a point",
+      "key_parses": false,
+      "message_base64": "YmVsYnVyLXJlY2VpcHQ6MX54flItMX4xLjAwfjIwMjYtMDEtMDF+MX5DQVNI",
+      "public_key": "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "signature": "5ol_5fsvm1KiuodWbtBFhmiY3Yxdw-Jea5ys0joqX6IVbIM0nlIXEB4KiyT4LHEa9WyEVZcVqfcdBNhZXZ7lCQ",
+      "verify_strict": null
+    }
+  ]
+}
