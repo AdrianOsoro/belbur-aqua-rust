@@ -170,19 +170,39 @@ fn score(customer: &Customer, today: i64) -> Result<Priority, Invalid> {
     })
 }
 
-/// "2026-12-02" → days since 1970-01-01.
+/// "2026-12-02" → days since 1970-01-01. Only a real calendar date in exactly that form: "2026-02-31" and
+/// "-999-01-15" were accepted before (the second then panicked working out month ends).
 fn day(date: &str) -> Option<i64> {
-    let y: i64 = date.get(..4)?.parse().ok()?;
-    let m: i64 = date.get(5..7)?.parse().ok()?;
-    let d: i64 = date.get(8..10)?.parse().ok()?;
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+    let b = date.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !digits(0..4) || !digits(5..7) || !digits(8..10) {
         return None;
     }
+    let y: i64 = date[..4].parse().ok()?;
+    let m: i64 = date[5..7].parse().ok()?;
+    let d: i64 = date[8..10].parse().ok()?;
+    if !(1..=12).contains(&m) || d < 1 || d > days_in_month(y, m) {
+        return None;
+    }
+    Some(from_civil(y, m, d))
+}
+
+fn days_in_month(y: i64, m: i64) -> i64 {
+    match m {
+        4 | 6 | 9 | 11 => 30,
+        2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
+        2 => 28,
+        _ => 31,
+    }
+}
+
+/// Days since 1970-01-01 for a date already known to be valid.
+fn from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    Some(era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468)
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
 fn civil(z: i64) -> (i64, i64, i64) {
@@ -199,13 +219,13 @@ fn civil(z: i64) -> (i64, i64, i64) {
 /// The last day of each of the `n` months before today's, oldest first.
 fn last_month_ends(today: i64, n: usize) -> Vec<i64> {
     let (y, m, _) = civil(today);
-    let first_of_this_month = day(&format!("{y:04}-{m:02}-01")).expect("a real date");
+    let first_of_this_month = from_civil(y, m, 1);
     let mut ends = Vec::new();
     let mut end = first_of_this_month - 1;
     for _ in 0..n {
         ends.push(end);
         let (y, m, _) = civil(end);
-        end = day(&format!("{y:04}-{m:02}-01")).expect("a real date") - 1;
+        end = from_civil(y, m, 1) - 1;
     }
     ends.reverse();
     ends
@@ -333,5 +353,10 @@ mod tests {
         assert_eq!(last_month_ends(day("2026-03-15").unwrap(), 1), [day("2026-02-28").unwrap()]);
         assert_eq!(cents("1250.5"), Some(125_050));
         assert_eq!(day("2026-13-01"), None);
+        // (Review before launch: both were accepted, and the second panicked instead of exiting 2.)
+        assert_eq!(day("2026-02-31"), None);
+        assert_eq!(day("-999-01-15"), None);
+        assert_eq!(day("2028-02-29"), Some(day("2028-03-01").unwrap() - 1));
+        assert_eq!(day("0000-01-15").map(|today| last_month_ends(today, 3).len()), Some(3));
     }
 }

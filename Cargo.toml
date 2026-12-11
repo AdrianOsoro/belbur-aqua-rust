@@ -10,3 +10,6 @@ publish = false
 lto = true
 codegen-units = 1
 strip = true
+# Money and readings come from exports: an overflow must stop the tool (exit 101), never wrap into a wrong
+# amount. (Review before launch: a 20-digit rate made bill-checker print a negative charge and exit 0.)
+overflow-checks = true
