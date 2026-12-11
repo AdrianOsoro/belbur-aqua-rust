@@ -136,7 +136,14 @@ pub struct Rejected(pub String);
 
 /// The statement's payments, in the shape `StatementReader::read()` returns, with `paid_at` as RFC 3339.
 pub fn read(bytes: &[u8], max_rows: usize, zone: Tz) -> Result<Value, Rejected> {
-    let text = String::from_utf8_lossy(bytes);
+    // A byte that is not UTF-8 (a Windows-1252 "é") becomes "?", as PHP's mb_substr writes it.
+    let mut text = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        text.push_str(chunk.valid());
+        if !chunk.invalid().is_empty() {
+            text.push('?');
+        }
+    }
     let delimiter = csv::detect_delimiter(&text);
 
     let mut header: Option<Vec<(&'static str, usize)>> = None;
