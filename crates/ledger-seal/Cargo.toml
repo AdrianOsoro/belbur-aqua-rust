@@ -1,6 +1,6 @@
 [package]
 name = "ledger-seal"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 publish.workspace = true
 description = "Tamper-evident money records: a nightly fingerprint chain of every bill, payment and adjustment, and the changes no one explained."

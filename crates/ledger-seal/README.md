@@ -19,6 +19,23 @@ checks out on its own, but whose fingerprints no longer match the texts already 
 A record's hash covers its key and its fields sorted by name (`name=value` lines, escaped; a null field is just
 `name`), so it never depends on the order fields arrive in.
 
+## Nights removed or rewritten: `verify`
+
+The chain cannot show that nights were **removed**, or that all of it was rewritten to match: what is left still
+follows. `verify` compares the app's nights with copies of their roots kept where the app's server can add but not
+delete (its backup bucket):
+
+```bash
+ledger-seal verify nights.json copies.txt [accepted.txt]
+```
+
+- `nights.json`: `{"format": 1, "days": [{sealed_on, root, changes}]}`, oldest first, as in an export.
+- `copies.txt`: `YYYY-MM-DD <root>` a line. A date may have two roots: the app can only match one, so that is a finding.
+- `accepted.txt`: copies, in the same form, that are out of date for a known reason (the database was restored from a
+  backup). Each line excuses only that night and root.
+
+Same exit codes. A night with no copy is only counted as uncopied.
+
 ## Use
 
 ```bash

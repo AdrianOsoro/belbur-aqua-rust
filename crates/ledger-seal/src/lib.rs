@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod verify;
+
 pub const FORMAT: u32 = 1;
 /// What a deleted record's hash becomes in a night's changes.
 pub const DELETED: &str = "-";
@@ -121,6 +123,23 @@ pub fn fingerprint(root: &str) -> String {
     format!("{}-{}", &head[..4.min(head.len())], &head[4.min(head.len())..])
 }
 
+/// The first night whose root does not follow from the night before and its changes; refuses nights out of order.
+pub fn broken_on(days: &[Day]) -> Result<Option<String>, Invalid> {
+    let (mut previous, mut last_date) = ("", "");
+    let mut broken = None;
+    for day in days {
+        if !is_date(&day.sealed_on) || day.sealed_on.as_str() <= last_date {
+            return Err(Invalid(format!("days must be dates in order, not {:?}", day.sealed_on)));
+        }
+        last_date = &day.sealed_on;
+        if broken.is_none() && day_root(previous, &day.sealed_on, &day.changes) != day.root {
+            broken = Some(day.sealed_on.clone());
+        }
+        previous = &day.root;
+    }
+    Ok(broken)
+}
+
 pub fn seal(export: &Export) -> Result<Report, Invalid> {
     if export.format != FORMAT {
         return Err(Invalid(format!("this reads export format {FORMAT}, not {}", export.format)));
@@ -129,22 +148,13 @@ pub fn seal(export: &Export) -> Result<Report, Invalid> {
         return Err(Invalid(format!("sealed_on {:?} is not a date", export.sealed_on)));
     }
     // 1. The chain: each stored root must follow from the one before and that night's changes.
-    let mut previous = String::new();
-    let mut broken_on = None;
-    let mut last_date = String::new();
-    for day in &export.days {
-        if !is_date(&day.sealed_on) || day.sealed_on <= last_date {
-            return Err(Invalid(format!("days must be dates in order, not {:?}", day.sealed_on)));
-        }
-        if day.sealed_on >= export.sealed_on {
-            return Err(Invalid(format!("{} is not before tonight ({})", day.sealed_on, export.sealed_on)));
-        }
-        last_date.clone_from(&day.sealed_on);
-        if broken_on.is_none() && day_root(&previous, &day.sealed_on, &day.changes) != day.root {
-            broken_on = Some(day.sealed_on.clone());
-        }
-        previous.clone_from(&day.root);
+    let broken_on = broken_on(&export.days)?;
+    if let Some(day) = export.days.last()
+        && day.sealed_on >= export.sealed_on
+    {
+        return Err(Invalid(format!("{} is not before tonight ({})", day.sealed_on, export.sealed_on)));
     }
+    let previous = export.days.last().map_or("", |day| day.root.as_str());
     // 2. Each record against its latest sealed hash (from the chain, not a separate list that could be edited).
     let mut sealed: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
     for day in &export.days {
@@ -184,7 +194,7 @@ pub fn seal(export: &Export) -> Result<Report, Invalid> {
         }
     }
     // 3. Tonight.
-    let root = day_root(&previous, &export.sealed_on, &changes);
+    let root = day_root(previous, &export.sealed_on, &changes);
     Ok(Report {
         format: FORMAT,
         sealed_on: export.sealed_on.clone(),
