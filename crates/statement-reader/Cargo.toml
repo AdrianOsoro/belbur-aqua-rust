@@ -1,6 +1,6 @@
 [package]
 name = "statement-reader"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 publish.workspace = true
 description = "Reads M-Pesa portal and KCB bank statements (CSV) into payment rows: a Rust port of App\\Mpesa\\StatementReader."

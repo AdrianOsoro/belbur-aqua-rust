@@ -74,13 +74,14 @@ impl Iterator for Records<'_> {
                 at_cell_start = true;
                 continue;
             }
-            if c == '"' && at_cell_start && cell.trim().is_empty() {
+            if c == '"' && at_cell_start {
                 cell.clear();
                 in_quotes = true;
                 at_cell_start = false;
                 continue;
             }
-            at_cell_start = false;
+            // Spaces before an opening quote are skipped, as in PHP (`, "1,200.00"` is one cell).
+            at_cell_start = at_cell_start && c.is_ascii_whitespace();
             cell.push(c);
         }
         cells.push(cell);
@@ -102,6 +103,8 @@ mod tests {
         assert_eq!(all("a,\"1,000.00\",c\n"), vec![vec!["a", "1,000.00", "c"]]);
         assert_eq!(all("\"say \"\"hi\"\"\",x"), vec![vec!["say \"hi\"", "x"]]);
         assert_eq!(all("\"a\"b,c"), vec![vec!["ab", "c"]]);
+        assert_eq!(all("x, \"1,200.00\",y"), vec![vec!["x", "1,200.00", "y"]]);
+        assert_eq!(all("x,a \"b,c\""), vec![vec!["x", "a \"b", "c\""]]);
     }
 
     #[test]

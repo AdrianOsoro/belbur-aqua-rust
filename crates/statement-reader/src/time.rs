@@ -5,8 +5,10 @@
 //! Then, only for values without a slash, a free-form fallback. PHP's fallback is Carbon's parser, which
 //! accepts far more than this one does: a value it reads and this does not shows up in compare mode.
 
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use chrono_tz::Tz;
+
+const PLAUSIBLE_YEARS: std::ops::RangeInclusive<i32> = 2000..=2099;
 
 const FORMATS: &[&str] = &[
     "d/m/Y H:i:s",
@@ -94,7 +96,12 @@ fn unpadded_digits(text: &[u8]) -> Option<(u32, usize)> {
     Some((fixed_digits(text, width)?, width))
 }
 
+/// chrono's `%Y` also takes two digits, as the year 26: those are read as `%y` (2026), and no other year is believed.
 fn free_form(value: &str, zone: Tz) -> Option<DateTime<FixedOffset>> {
+    written_out(value, zone).filter(|at| PLAUSIBLE_YEARS.contains(&at.year()))
+}
+
+fn written_out(value: &str, zone: Tz) -> Option<DateTime<FixedOffset>> {
     if let Ok(parsed) = DateTime::parse_from_rfc3339(value) {
         return Some(parsed);
     }
@@ -113,13 +120,39 @@ fn free_form(value: &str, zone: Tz) -> Option<DateTime<FixedOffset>> {
         "%d-%b-%Y %H:%M",
         "%b %d, %Y %H:%M:%S",
         "%b %d %Y %H:%M:%S",
+        "%d %B %Y %H:%M:%S",
+        "%d %B %Y %H:%M",
+        "%d-%b-%y %H:%M:%S",
+        "%d-%b-%y %H:%M",
+        "%d %b %y %H:%M:%S",
+        "%d %b %y %H:%M",
+        "%d-%m-%Y %I:%M:%S %p",
+        "%d-%m-%Y %I:%M %p",
+        "%Y-%m-%d %I:%M:%S %p",
+        "%Y-%m-%d %I:%M %p",
+        "%a %b %d %H:%M:%S %Y",
     ] {
-        if let Ok(naive) = NaiveDateTime::parse_from_str(value, format) {
+        if let Ok(naive) = NaiveDateTime::parse_from_str(value, format)
+            && naive.year() >= 100
+        {
             return localize(naive, zone);
         }
     }
-    for format in ["%d %b %Y", "%d-%b-%Y", "%b %d, %Y", "%b %d %Y", "%d %B %Y"] {
-        if let Ok(date) = NaiveDate::parse_from_str(value, format) {
+    for format in [
+        "%d %b %Y",
+        "%d-%b-%Y",
+        "%b %d, %Y",
+        "%b %d %Y",
+        "%d %B %Y",
+        "%d-%b-%y",
+        "%d %b %y",
+        "%d.%m.%Y",
+        "%Y%m%d",
+        "%A, %d %B %Y",
+    ] {
+        if let Ok(date) = NaiveDate::parse_from_str(value, format)
+            && date.year() >= 100
+        {
             return localize(date.and_time(NaiveTime::MIN), zone);
         }
     }
@@ -154,6 +187,27 @@ mod tests {
         assert_eq!(read("11/13/2026 08:00"), None); // month-first: never guessed
         assert_eq!(read(""), None);
         assert_eq!(read("not a date"), None);
+    }
+
+    #[test]
+    fn never_believes_the_first_century() {
+        for value in [
+            "05-Nov-26",
+            "05 Nov 26",
+            "5-Nov-26",
+            "05-NOV-2026",
+            "20261105",
+            "05.11.2026",
+            "5 November 2026",
+        ] {
+            assert_eq!(read(value).as_deref(), Some("2026-11-05T00:00:00+03:00"), "{value}");
+        }
+        assert_eq!(read("05-Nov-26 14:05").as_deref(), Some("2026-11-05T14:05:00+03:00"));
+        assert_eq!(read("05-11-2026 02:05 PM").as_deref(), Some("2026-11-05T14:05:00+03:00"));
+        assert_eq!(read("2026-11-05 10:00:00 AM").as_deref(), Some("2026-11-05T10:00:00+03:00"));
+        for value in ["Nov 2026", "0026-11-05T10:00:00", "05-11-26", "45966.41", "10:00", "2026-02-30"] {
+            assert_eq!(read(value), None, "{value}");
+        }
     }
 
     #[test]

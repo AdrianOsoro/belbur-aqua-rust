@@ -1,6 +1,6 @@
 [package]
 name = "statement-reconciler"
-version = "0.2.1"
+version = "0.2.2"
 edition.workspace = true
 publish.workspace = true
 description = "Reconciles M-Pesa receipts with the live payments exported by Belbur Aqua."
