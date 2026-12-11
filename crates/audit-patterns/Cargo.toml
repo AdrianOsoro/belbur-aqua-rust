@@ -1,6 +1,6 @@
 [package]
 name = "audit-patterns"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 publish.workspace = true
 description = "Staff actions worth a look: unusual patterns in reading corrections, credits, write-offs, refunds and payment reversals, compared with colleagues, with the reasons and the money involved."

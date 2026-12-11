@@ -1,6 +1,6 @@
 [package]
 name = "report-xlsx"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 publish.workspace = true
 description = "Lays a report out as an Excel workbook: KES amounts exact to the cent, real dates, a frozen header, SUM totals and an About sheet."

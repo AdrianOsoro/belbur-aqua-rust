@@ -691,7 +691,8 @@ fn median(values: &[f64]) -> f64 {
 /// "1245.0000" → 12_450_000.
 fn reading(text: &str) -> Option<i64> {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
-    if whole.is_empty() || fraction.len() > 4 || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
+    // More than twelve whole digits is no meter's reading, and would overflow below.
+    if whole.is_empty() || whole.len() > 12 || fraction.len() > 4 || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
         return None;
     }
     Some(whole.parse::<i64>().ok()? * 10_000 + format!("{fraction:0<4}").parse::<i64>().ok()?)

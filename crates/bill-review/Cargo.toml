@@ -1,6 +1,6 @@
 [package]
 name = "bill-review"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 publish.workspace = true
 description = "Ranks a month's bills by what is at stake if they are wrong, with the reasons, so the office checks the riskiest before the bill texts go out."

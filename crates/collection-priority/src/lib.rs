@@ -253,7 +253,8 @@ fn month_name(day: i64) -> String {
 /// "1250.50" → 125050.
 fn cents(amount: &str) -> Option<i64> {
     let (whole, fraction) = amount.split_once('.').unwrap_or((amount, ""));
-    if whole.is_empty() || fraction.len() > 2 || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
+    // More than twelve whole digits is no customer's balance, and would overflow below.
+    if whole.is_empty() || whole.len() > 12 || fraction.len() > 2 || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
         return None;
     }
     Some(whole.parse::<i64>().ok()? * 100 + format!("{fraction:0<2}").parse::<i64>().ok()?)

@@ -490,7 +490,7 @@ fn parse_tariff(tariff: &Tariff) -> Result<ParsedTariff<'_>, Invalid> {
         .map(|l| {
             Ok((
                 l.name.clone(),
-                fixed::parse(&l.percent, 4).ok_or_else(|| invalid("levies.percent", &l.percent))?,
+                fixed::parse_percent(&l.percent).ok_or_else(|| invalid("levies.percent", &l.percent))?,
             ))
         })
         .collect::<Result<Vec<_>, Invalid>>()?;
@@ -618,6 +618,26 @@ mod tests {
         // The same bill on a tariff that is whole-band: its charge and bands are both wrong for that tariff.
         let whole = stepped_export("20.0000", |j| j["tariffs"][0]["band_mode"] = "WHOLE".into());
         assert_eq!(checks(&whole), vec!["consumption_charge", "total_charges", "water_bands"]);
+    }
+
+    /// Review before launch: a 20-digit rate came out as a negative charge (and, with overflow checks, a crash).
+    #[test]
+    fn refuses_figures_the_app_could_never_store_and_survives_the_biggest_it_reads() {
+        let rate = "9".repeat(20) + ".00";
+        let huge = stepped_export("20.0000", |j| j["tariffs"][0]["brackets"][0]["rate_per_m3"] = rate.as_str().into());
+        assert!(check(&huge).unwrap_err().0.contains("rate_per_m3"));
+        let most = "9".repeat(12);
+        let biggest = stepped_export("20.0000", |j| {
+            let (tariff, bill) = (0, 0);
+            j["tariffs"][tariff]["minimum_charge"] = format!("{most}.99").into();
+            j["tariffs"][tariff]["standing_fee"] = format!("{most}.99").into();
+            for bracket in j["tariffs"][tariff]["brackets"].as_array_mut().unwrap() {
+                bracket["rate_per_m3"] = format!("{most}.99").into();
+            }
+            j["bills"][bill]["current_reading"] = format!("{most}.9999").into();
+            j["bills"][bill]["months_covered"] = u32::MAX.into();
+        });
+        assert!(checks(&biggest).contains(&"total_charges"));
     }
 
     #[test]
