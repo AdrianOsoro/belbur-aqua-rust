@@ -115,7 +115,9 @@ fn export_of(
                 })
                 .collect(),
         }],
+        reversals: vec![],
         bills: vec![Bill {
+            meter_installation_id: None,
             minimum_top_up: None,
             water_bands: None,
             levies: None,

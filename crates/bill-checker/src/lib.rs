@@ -25,6 +25,7 @@
 pub use belbur_rules::bill::{BandMode, Charges, Levy, Refused, Tariff as Rules, WaterBand, calculate, calculate_tariff};
 pub use belbur_rules::fixed;
 use fixed::{MONEY, READING};
+pub mod reversals;
 pub mod schedule;
 use schedule::ConnectionHistory;
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,9 @@ pub struct Export {
     /// Format 2: the bills' connections.
     #[serde(default)]
     pub connections: Vec<ConnectionHistory>,
+    /// Readings taken back with their bills. Optional (0.5.0): an app without reversals does not send it.
+    #[serde(default)]
+    pub reversals: Vec<reversals::Reversal>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -141,6 +145,9 @@ pub struct Bill {
     /// The connection's latest billing reading month before this bill's, null for its first bill.
     #[serde(default)]
     pub previous_billing_period: Option<String>,
+    /// The fitted meter it was read from. Optional (0.5.0), for the checks on reversed readings.
+    #[serde(default)]
+    pub meter_installation_id: Option<u64>,
 }
 
 /// One thing wrong with one bill. `expected` is what the rules give, `actual` what the bill holds.
@@ -160,6 +167,9 @@ pub struct Report {
     pub bills_checked: usize,
     pub bills_with_findings: usize,
     pub findings: Vec<Finding>,
+    /// 0.5.0: what is wrong with a reversal itself (its bill is gone, so it is no bill's finding).
+    pub reversals_checked: usize,
+    pub reversal_findings: Vec<reversals::ReversalFinding>,
 }
 
 /// The export cannot be checked at all (wrong format, a number that is not a decimal, a missing tariff row).
@@ -190,7 +200,10 @@ pub fn check(export: &Export) -> Result<Report, Invalid> {
             findings.extend(check_schedule(export, bill, &tariffs)?);
         }
     }
+    findings.extend(reversals::check(export)?);
     let mut with_findings: Vec<u64> = findings.iter().map(|f| f.bill_id).collect();
+    // (Sorted first: a bill's reversal findings come after every bill's others, and it counted twice.)
+    with_findings.sort_unstable();
     with_findings.dedup();
     Ok(Report {
         format: export.format,
@@ -198,6 +211,8 @@ pub fn check(export: &Export) -> Result<Report, Invalid> {
         bills_checked: export.bills.len(),
         bills_with_findings: with_findings.len(),
         findings,
+        reversals_checked: export.reversals.len(),
+        reversal_findings: reversals::audit(export, &tariffs)?,
     })
 }
 
@@ -645,6 +660,143 @@ mod tests {
         let mut export = stepped_export("20.0000", |_| {});
         export.format = 5;
         assert!(check(&export).is_err());
+    }
+
+    /// The October bill (starting at 100, on fitted meter 7), after a September reading was reversed, and what `tamper` adds.
+    fn after_reversal(tamper: impl FnOnce(&mut serde_json::Value)) -> Export {
+        stepped_export("20.0000", |j| {
+            j["bills"][0]["meter_installation_id"] = 7.into();
+            // 20 m³ stepped, as the October bill, but from 100 to 120: the kept copy of a correct bill.
+            let mut kept = j["bills"][0].clone();
+            kept["id"] = 8.into();
+            kept["billing_period"] = "2026-09-01".into();
+            j["reversals"] = serde_json::json!([{"id": 3, "bill_id": 8, "connection_id": 5, "meter_installation_id": 7,
+                "billing_period": "2026-09-01", "previous_reading": "90.0000", "reading_value": "120.0000",
+                "bill": kept, "paid": ["1000.00", "0.00", "500.50"], "released_amount": "1500.50"}]);
+            tamper(j);
+        })
+    }
+
+    #[test]
+    fn a_reversed_reading_leaves_nothing_to_find_when_the_next_bill_starts_elsewhere() {
+        assert!(checks(&after_reversal(|_| {})).is_empty());
+    }
+
+    #[test]
+    fn finds_a_reversed_bill_that_is_back() {
+        let report = check(&after_reversal(|j| j["reversals"][0]["bill_id"] = 9.into())).unwrap();
+        assert_eq!(
+            report.findings.iter().map(|f| f.check).collect::<Vec<_>>(),
+            vec!["reversed_bill_back"]
+        );
+    }
+
+    #[test]
+    fn finds_a_bill_that_starts_from_a_reversed_reading() {
+        let starts = |j: &mut serde_json::Value| j["reversals"][0]["reading_value"] = "100".into();
+        assert_eq!(checks(&after_reversal(starts)), vec!["starts_from_reversed"]);
+        // Another meter's reversed reading of the same value says nothing about this one; nor does a later month's.
+        assert!(
+            checks(&after_reversal(|j| {
+                starts(j);
+                j["reversals"][0]["meter_installation_id"] = 6.into();
+            }))
+            .is_empty()
+        );
+        assert!(
+            checks(&after_reversal(|j| {
+                starts(j);
+                j["reversals"][0]["billing_period"] = "2026-11-01".into();
+            }))
+            .is_empty()
+        );
+        // One month's export cannot tell: the bill that ends there may be in another month.
+        assert!(
+            checks(&after_reversal(|j| {
+                starts(j);
+                j["period"] = "2026-10".into();
+            }))
+            .is_empty()
+        );
+    }
+
+    /// Reversed, then read again at the very same figure: the October bill starts from the new reading.
+    #[test]
+    fn a_month_read_again_at_the_same_figure_is_right() {
+        let again = after_reversal(|j| {
+            j["reversals"][0]["reading_value"] = "100.0000".into();
+            let mut september = j["bills"][0].clone();
+            september["id"] = 10.into();
+            september["billing_period"] = "2026-09-01".into();
+            september["previous_billing_period"] = "2026-08-01".into();
+            september["previous_reading"] = "80.0000".into();
+            september["current_reading"] = "100.0000".into();
+            j["bills"].as_array_mut().unwrap().push(september);
+        });
+        assert!(checks(&again).is_empty());
+    }
+
+    #[test]
+    fn a_bill_with_two_kinds_of_finding_counts_once() {
+        let export = after_reversal(|j| {
+            j["reversals"][0]["reading_value"] = "100".into();
+            j["bills"][0]["total_charges"] = "1.00".into();
+        });
+        let report = check(&export).unwrap();
+        assert_eq!((report.findings.len(), report.bills_with_findings), (2, 1));
+    }
+
+    fn audits(export: &Export) -> Vec<(&'static str, String, String)> {
+        let found = check(export).unwrap().reversal_findings;
+        found.into_iter().map(|f| (f.check, f.expected, f.actual)).collect()
+    }
+
+    #[test]
+    fn a_reversal_that_gave_back_what_was_paid_on_a_right_bill_has_nothing_to_find() {
+        let report = check(&after_reversal(|_| {})).unwrap();
+        assert_eq!((report.reversals_checked, report.reversal_findings.len()), (1, 0));
+    }
+
+    #[test]
+    fn finds_money_given_back_wrong_by_a_cent() {
+        for wrong in ["1500.49", "1500.51", "0.00"] {
+            assert_eq!(
+                audits(&after_reversal(|j| j["reversals"][0]["released_amount"] = wrong.into())),
+                vec![("released", "1500.50".into(), wrong.into())]
+            );
+        }
+        // Not more than the bill charged (2,350.00), even if the payments are said to add up.
+        let above = after_reversal(|j| {
+            j["reversals"][0]["paid"] = serde_json::json!(["2350.01"]);
+            j["reversals"][0]["released_amount"] = "2350.01".into();
+        });
+        assert_eq!(
+            audits(&above),
+            vec![("released_above_bill", "2350.00 or less".into(), "2350.01".into())]
+        );
+    }
+
+    #[test]
+    fn finds_a_kept_bill_that_is_not_the_one_the_rules_make() {
+        let changed = after_reversal(|j| j["reversals"][0]["bill"]["total_charges"] = "2350.01".into());
+        assert_eq!(
+            audits(&changed),
+            vec![("kept_bill", "total_charges 2350.00".into(), "total_charges 2350.01".into())]
+        );
+        let other = after_reversal(|j| j["reversals"][0]["reading_value"] = "121".into());
+        assert_eq!(audits(&other), vec![("kept_reading", "121.0000".into(), "120.0000".into())]);
+        // A connection moved to another category since is not a fault of the reversal.
+        assert!(
+            audits(&after_reversal(
+                |j| j["reversals"][0]["bill"]["tariff_category"] = "COMMERCIAL".into()
+            ))
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn refuses_a_reversal_it_cannot_read() {
+        assert!(check(&after_reversal(|j| j["reversals"][0]["reading_value"] = "abc".into())).is_err());
     }
 
     /// The same bill with a 10% sewerage levy on the tariff and the bill (as the app would make it).
