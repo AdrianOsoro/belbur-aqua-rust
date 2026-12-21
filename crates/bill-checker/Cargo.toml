@@ -1,6 +1,6 @@
 [package]
 name = "bill-checker"
-version = "0.4.1"
+version = "0.5.0"
 edition.workspace = true
 publish.workspace = true
 description = "Works every Belbur Aqua bill out again from its readings and tariff, and lists any the app's calculation would not have made."

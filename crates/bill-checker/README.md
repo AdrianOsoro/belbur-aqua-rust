@@ -26,7 +26,7 @@ php artisan billing:export-for-check 2026-11 | bill-checker -    # or straight f
 | 2 | The export couldn't be read or checked (wrong format, a missing tariff) |
 
 The export contains bill numbers, readings, charges and tariffs only: no customer names, phone numbers or
-payments.
+payments, except the amounts that were on a reversed bill.
 
 ## What it checks
 
@@ -55,7 +55,7 @@ Since 0.2.0 (export format 2), also:
 | `months_covered` | From the month after the connection's previous billing reading (or, for a first bill, its first billable month: the latest of the first meter's fitting, its starting reading's round and the connection's start) to the bill's month, leaving out months disconnected throughout; at least one (`BillingService::monthsCovered`) |
 | `due_date` | The tariff's due days after the bill was issued; a corrected bill may be due later, never sooner |
 
-Not checked: payments.
+Not checked: payments, except what a reversal gave back (0.5.0).
 
 ## How it's kept honest
 
@@ -85,3 +85,25 @@ come from `belbur_rules::bill::calculate_tariff`, which matches PHP on over 7,00
 A tariff may carry levies (`levies: [{name, percent}]`), each a percentage of the bill's consumption charge only
 (not the standing fee or a minimum top-up), to the cent, halves away from zero. Each bill carries its `levies`
 (`[{name, percent, amount}]`) and `levies_total`; both are checked line for line, and the total includes them.
+
+## Reversed readings (0.5.0)
+
+The app can take back a reading recorded by mistake, with its bill. The export then lists it under `reversals`
+(`[{id, bill_id, connection_id, meter_installation_id, billing_period, previous_reading, reading_value, bill, paid,
+released_amount}]`; `bill` is the copy the app kept, `paid` what each payment had on it) and gives each bill its `meter_installation_id`. Both are optional, so the format stays 4: an older app's export reads as before, and
+an older checker ignores them.
+
+| Check | Meaning |
+|---|---|
+| `reversed_bill_back` | a reversed bill is among the bills again. Ids are never used twice, so something put it back |
+| `starts_from_reversed` | a bill starts at a reversed reading of its meter, and no other bill of that meter ends there, so the water before it would never be billed. Only checked when the export has every month |
+
+Each reversal is also worked out again from the copy the app kept. These are listed apart (`reversal_findings`, naming
+the `reversal_id`), because the bill they are about is gone:
+
+| Check | Meaning |
+|---|---|
+| `kept_bill` | the kept bill's charges are not what its readings and tariff give |
+| `kept_reading` | the kept bill does not end at the reading that was reversed |
+| `released` | the money given back is not the sum of what was paid on the bill, to the cent |
+| `released_above_bill` | more was given back than the bill charged |

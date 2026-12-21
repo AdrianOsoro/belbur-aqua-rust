@@ -48,7 +48,7 @@ fn main() -> ExitCode {
     } else {
         print_text(&report);
     }
-    if report.findings.is_empty() {
+    if report.findings.is_empty() && report.reversal_findings.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
@@ -56,6 +56,27 @@ fn main() -> ExitCode {
 }
 
 fn print_text(report: &bill_checker::Report) {
+    print_bills(report);
+    if report.reversals_checked > 0 {
+        println!(
+            "{} reversed bills checked: {}",
+            report.reversals_checked,
+            if report.reversal_findings.is_empty() {
+                "each was right when it was kept, and gave back exactly what was paid on it."
+            } else {
+                "with findings.\n"
+            }
+        );
+    }
+    for f in &report.reversal_findings {
+        println!(
+            "{:<24} {:<22} expected {}   kept copy has {}",
+            f.bill_number, f.check, f.expected, f.actual
+        );
+    }
+}
+
+fn print_bills(report: &bill_checker::Report) {
     let scope = report
         .period
         .as_deref()
