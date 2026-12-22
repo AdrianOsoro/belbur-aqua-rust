@@ -1,0 +1,11 @@
+[package]
+name = "allocation-checker"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Replays every Belbur Aqua customer's payments and how they were spread over the charges, and lists any allocation whose history does not add up or that the oldest-first order would not have made."
+
+[dependencies]
+belbur-rules = { path = "../belbur-rules" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
