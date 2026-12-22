@@ -10,6 +10,13 @@ Rust tools for the Laravel app **belbur-aqua** (water billing, Kenya). The app a
 - **Rust where it earns its place:** an exact engine shared by the phone (WebAssembly) and the server, an
   independent second check on money, or heavy maths in a small tool. Not for speed alone: measured, the existing
   ports are about as fast as PHP once process start-up and JSON are counted. Say what a new tool is for.
+- **New features start here (owner's choice, 22 Dec 2026):** no wholesale port of the app. A new feature's logic
+  (calculations, matching, scoring, checks on money) goes in a tool here where it fits; the app keeps the glue
+  (export, page, schedule, findings table), and a feature that is mostly screens stays PHP. So this repo grows
+  and a later port gets smaller. The app's checklist for adopting a tool is in belbur-aqua's `CONTRIBUTING.md`.
+- **The app runs every report tool the same way** (`App\Support\RustTool`): the export as a file path or `-`, with
+  `--json`, and exactly the exit codes below. A tool that answers any other way needs its own runner in the app, so
+  keep to the contract.
 
 ## Layout and releases
 - One crate per tool under `crates/`, edition 2024, in one workspace.
