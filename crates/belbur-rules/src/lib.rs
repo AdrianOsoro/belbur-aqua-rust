@@ -7,6 +7,7 @@
 //!
 //! - [`fixed`] holds exact decimals as whole units (readings in ten-thousandths, money in cents).
 //! - [`bill`] holds `BillingService::calculateForTariff()`.
+//! - [`estimate`] holds the arithmetic of an estimated reading (`EstimationService`, `ZoneAdjustment`).
 //! - [`consumption`] holds `ConsumptionCheck` (the high-use question) and the phone's checks on a typed reading.
 //! - [`swap`] finds two neighbouring digits swapped (1425 for 1245): the phone's suggestion and the nightly scan's.
 //! - [`quote`] works out a bill for so much water on a tariff, line by line (the office's bill calculator).
@@ -15,6 +16,7 @@
 
 pub mod bill;
 pub mod consumption;
+pub mod estimate;
 pub mod fixed;
 pub mod php;
 pub mod quote;
